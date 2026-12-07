@@ -254,7 +254,8 @@ def facts(ocr_text: str, labels: list[str] | None = None, quads: list | None = N
         product = "extracts"
     elif "flower" in low and ({"collection", "premium"} & low) and "strain" not in low:
         product = "flower"
-    kinds = [k for k in KINDS if k in low]
+    kinds = [k for k in KINDS if k in low or any(abs(len(w) - len(k)) <= 1 and difflib.SequenceMatcher(None, w, k).ratio() >= 0.8
+                                                 for w in low)]          # "HYBIRD", "INDlCA"
     return {
         "kinds": kinds,
         "kind": kinds[0] if len(kinds) == 1 else "",
@@ -293,6 +294,9 @@ class Reader:
 
         img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
         img.thumbnail((1024, 1024))
+        if max(img.size) < 700:                   # small pictures: enlarge, so small print can be read
+            k = 900 / max(img.size)
+            img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
         ocr = self._run("<OCR_WITH_REGION>", img, 400)
         caption = self._run("<MORE_DETAILED_CAPTION>", img, 160)
         labels, quads = ocr.get("labels", []), ocr.get("quad_boxes", [])
@@ -301,7 +305,33 @@ class Reader:
         title = pick_title(labels, quads)
         if info["product"] and (not title or all(_generic(w) for w in _words(title))):
             title = product_title(labels, quads)
-        return {"path": path, "ocr": ocr_text, "title": title, **info}
+        return {"path": path, "ocr": ocr_text, "title": name_from_file(path, title), **info}
+
+
+FILE_JUNK = {"img", "image", "photo", "pic", "picture", "dsc", "dscn", "pxl", "screenshot", "whatsapp", "edited",
+             "copy", "final", "new", "info", "year", "poster", "card", "edit", "scan", "untitled", "file", "the"}
+
+
+def name_from_file(path: str, title: str) -> str:
+    """Photo files are often named after what they show ("07_Gary_Payton.png"). When the name read on the
+    photo is part of the file's name ("Payton"), or nothing was read, the file's name gives the whole name."""
+    stem = re.sub(r"^[\d\s._-]+", "", Path(path).stem)
+    words = [w for w in re.split(r"[\s_.-]+", stem) if w]
+    if not words or len(words) > 5 or any(w.lower() in FILE_JUNK for w in words):
+        return title
+    if any(re.search(r"\d", w) and re.search(r"[A-Za-z]", w) and len(w) > 6 for w in words) or \
+            not any(re.fullmatch(r"[A-Za-z']{3,}", w) for w in words):
+        return title                              # "IMG2034", "8EA71461", "20240512"
+    fname = " ".join(w.capitalize() if w.islower() else w for w in words)
+    if not title:
+        return fname
+    flat = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+    fw = [flat(w) for w in words]
+    tw = [flat(w) for w in title.split() if flat(w)]
+    close = lambda a: any(a == b or (len(a) > 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.75) for b in fw)
+    if flat(title) == flat(fname) or (tw and all(close(a) for a in tw)):
+        return fname
+    return title
 
 
 # ----------------------------------------------------------------------------- the script
@@ -384,8 +414,34 @@ def explain(r: dict, said_before: set) -> list[str]:
     return out
 
 
+SHORT_FROM = 13      # this many photos or more: one short sentence per photo, no chapter cards
+
+
+def compose_short(reads: list[dict], title: str = "") -> str:
+    """Many photos (a series of strain cards): a quick film, one sentence per photo — its name and type."""
+    lines: list[str] = [f"# {title}"] if title else []
+    named = [r for r in reads if r["title"]]
+    kinds = [k for k in KINDS if any(r.get("kind") == k for r in reads)]
+    intro = [f"{title}." if title else "", f"{len(named)} זנים, אחד אחרי השני." if len(named) >= 2 else ""]
+    if len(kinds) >= 2:
+        intro.append(f"ליד כל שם מופיע הסוג: {he_list([KINDS[k] for k in kinds])}.")
+    lines += ["[תמונה: " + "; ".join(r["path"] for r in reads[:4]) + "]", " ".join(x for x in intro if x), ""]
+    for r in reads:
+        name = r["title"]
+        if not name:
+            continue
+        line = f"{name}, {KINDS[r['kind']]}." if r.get("kind") else f"{name}."
+        lines += [f"[תמונה: {r['path']}]", line, ""]
+    if title:
+        lines.append(f"# {title}")
+    return "\n".join(lines).strip() + "\n"
+
+
 def compose(reads: list[dict], title: str = "") -> str:
-    """One chapter per photo: its name as the chapter card, then an explanation of the strain or product."""
+    """One chapter per photo: its name as the chapter card, then an explanation of the strain or product.
+    Many photos make a short film instead: see compose_short."""
+    if len(reads) >= SHORT_FROM:
+        return compose_short(reads, title)
     names = list(dict.fromkeys(r["title"] for r in reads if r["title"]))
     said: set = set()
     lines: list[str] = []

@@ -367,3 +367,20 @@ def test_narration_from_photos_posters_with_hebrew_fields():
     assert v["product"] == "vape" and [n for n, _a in v["extracts"]] == ["Live Rosin"]
     text = compose([{"path": "/p/h.png", "title": "Hashish", **h}], "")
     assert "Charas הוא חשיש מסורתי" in text
+
+
+def test_narration_from_many_photos_is_short_and_uses_file_names():
+    from ai_video_studio.doc.autoscript import SHORT_FROM, compose, facts, name_from_file
+
+    assert name_from_file("/x/07_Gary_Payton.png", "Payton") == "Gary Payton"
+    assert name_from_file("/x/15_Zoap.png", "Zoop") == "Zoap"
+    assert name_from_file("/x/rs11_info.png", "RS11") == "RS11"          # "info" is not part of a name
+    assert name_from_file("/x/IMG_2034.jpg", "Lantz") == "Lantz"
+    assert name_from_file("/x/8EA71461-EB7C-46DE.png", "Sour Daddy") == "Sour Daddy"
+    assert name_from_file("/x/lantz.png", "") == "Lantz"
+    assert facts("GELATO HYBIRD")["kind"] == "hybrid"
+    reads = [{"path": f"/p/{i}.png", "title": f"Strain {i}", **facts("INDICA" if i % 2 else "HYBRID")}
+             for i in range(SHORT_FROM)]
+    text = compose(reads, "Top")
+    assert "# Strain" not in text and "Strain 1, אינדיקה." in text and "Strain 2, היבריד." in text
+    assert f"{SHORT_FROM} זנים" in text and "[תמונה: /p/0.png; /p/1.png; /p/2.png; /p/3.png]" in text
