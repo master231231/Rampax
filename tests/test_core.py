@@ -307,31 +307,41 @@ def test_depth_mover_moves_near_pixels_more():
     assert near > 0 and far > 0
 
 
-def test_narration_from_photos_text_logic():
-    from ai_video_studio.doc.autoscript import compose, describe, facts, pick_title
+def test_narration_from_photos_explains_the_strain():
+    from ai_video_studio.doc.autoscript import compose, facts, pick_title, product_title
 
-    box = lambda y, h: [0, y, 100, y, 100, y + h, 0, y + h]
-    # the largest name wins, generic words and numbers don't count
-    assert pick_title(["CALIFORNIA . 2026", "LANTZ", "THC 26%"], [box(0, 40), box(50, 200), box(300, 300)]) == "Lantz"
-    assert pick_title(["TOP STRAINS", "2026", "RS11"], [box(0, 300), box(0, 300), box(0, 100)]) == "RS11"
-    # a chart of many names of the same size has no single name
-    assert pick_title(["Toad Venom", "Black Maple", "Moonbow", "Blue Lobster"], [box(0, 50)] * 4) == ""
-    f = facts("INDICA THC 26% TERPENES Mycene Caryophyllene Limonene")
-    assert f["kind"] == "indica" and f["terpenes"] == ["Myrcene", "Caryophyllene", "Limonene"]
-    assert facts("INDICA HYBRID SATIVA")["kind"] == ""
-    d = describe('The image is a close-up of a cannabis plant with the word "Lantz" written in gold letters at the '
-                 'top. The leaves are a deep purple color. Below it, it states 26% THC and stress relief. The '
-                 'overall design is modern and eye-catching.')
-    assert d == ["A close-up of a cannabis plant.", "The leaves are a deep purple color."]
-    reads = [{"path": "/p/a.png", "title": "", "kind": "", "terpenes": []},
-             {"path": "/p/b.png", "title": "Lantz", "kind": "hybrid", "terpenes": ["Limonene", "Pinene"]},
-             {"path": "/p/c.png", "title": "RS11", "kind": "", "terpenes": []}]
-    text = compose(reads, [["סקירה."], ["עלים סגולים."], []], "California 2026")
-    assert text.splitlines()[0] == "# California 2026"
-    assert "בסרט הזה: Lantz ו-RS11." in text
-    assert "Lantz, זן היבריד. עלים סגולים. בין הטרפנים: Limonene ו-Pinene." in text
-    assert "[תמונה: /p/c.png]" in text and text.count("[תמונה: /p/a.png]") == 1
+    box = lambda x, y, w, h: [x, y, x + w, y, x + w, y + h, x, y + h]
+    # the largest name wins; generic words, misspellings of them and numbers don't count
+    assert pick_title(["CALIFORNIA . 2026", "LANTZ", "THC 26%"], [box(0, 0, 9, 40), box(0, 50, 9, 200),
+                                                                  box(0, 300, 9, 300)]) == "Lantz"
+    assert pick_title(["CANNABS", "RS11"], [box(0, 0, 9, 300), box(0, 0, 9, 100)]) == "RS11"
+    assert pick_title(["Toad Venom", "Black Maple", "Moonbow", "Blue Lobster"], [box(0, 0, 9, 50)] * 4) == ""
+    assert product_title(["CANNABIS", "COOKIES", "INFUSED"], [box(200, 80, 500, 150), box(300, 235, 300, 55),
+                                                              box(800, 270, 60, 16)]) == "Cannabis Cookies"
+    # a strain card: values are read under their headings
+    labels = ["RS11", "Genetics", "Aroma", "Pink Guava x", "Sweet, fruity,", "Sunset Sherbet", "citrus, gassy",
+              "Hybrid", "THC", "20-28%", "Effects", "Relaxing", "Terpenes", "Caryophyllene", "Limonene"]
+    quads = [box(180, 70, 560, 180), box(50, 227, 100, 23), box(810, 229, 80, 24), box(36, 255, 127, 21),
+             box(787, 257, 124, 24), box(33, 279, 137, 20), box(791, 282, 117, 22), box(366, 331, 171, 41),
+             box(55, 395, 54, 22), box(40, 423, 95, 22), box(822, 567, 86, 25), box(822, 597, 89, 25),
+             box(41, 658, 107, 25), box(28, 687, 139, 24), box(49, 713, 99, 21)]
+    f = facts(" ".join(labels), labels, quads, "A close-up of purple and orange buds on a black background.")
+    assert f["kind"] == "hybrid" and f["parents"] == ["Pink Guava", "Sunset Sherbet"]
+    assert f["aroma"] == ["מתוק", "פירותי", "הדרים", "דלק"] and f["terpenes"] == ["Caryophyllene", "Limonene"]
+    assert f["colors"] == ["סגול", "כתום"]
+    vape = facts("CANNABIS VAPE LIVE RESIN LIVE ROSIN DISTILLATE FULL QUALITY SPECTRUM INDICA HYBRID SATIVA")
+    assert vape["product"] == "vape" and [n for n, _a in vape["extracts"]] == [
+        "Live Resin", "Live Rosin", "Distillate", "Full Spectrum"]
+    r = {"path": "/p/rs11.png", "title": pick_title(labels, quads), **f}
+    v = {"path": "/p/vape.png", "title": "Cannabis Vape", **vape}
+    text = compose([{"path": "/p/top.png", "title": "", **facts("")}, r, v], "California 2026")
+    assert text.splitlines()[0] == "# California 2026" and "בסרט הזה: RS11 ו-Cannabis Vape." in text
+    assert "RS11 הוא זן היבריד." in text and "הכלאה בין Pink Guava ל-Sunset Sherbet." in text
+    assert "Caryophyllene מוכר בניחוח פלפלי ומתובל" in text and "Live Resin מופקת" in text
+    # nothing about effects, potency or health, even when printed on the photo
+    for word in ("THC", "%", "מרגיע", "אופוריה", "Relaxing"):
+        assert word not in text
+    assert text.count("[תמונה: /p/top.png]") == 1
     from ai_video_studio.doc.script import parse
 
-    sc = parse(text, "California 2026")
-    assert len(sc.shots) >= 3
+    assert len(parse(text, "California 2026").shots) >= 3

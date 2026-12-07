@@ -1,12 +1,15 @@
 """Writes a Hebrew narration script from the user's photos, on this computer.
 
-For every photo:
-  * Florence-2 base (Microsoft, MIT, 0.23B) describes what it shows and reads the text printed on it
-    (a poster's name, a label). About 3–6 seconds per photo on a CPU.
-  * The name is taken from the largest text on the photo; the type (Indica / Sativa / Hybrid) and
-    terpene names are taken from the printed text when they are there.
-  * The description is cleaned (no "the image is an advertisement", no text read off the picture,
-    no percentages, effects or health claims) and translated to Hebrew with OPUS-MT (Apache 2.0).
+The narration explains the strain or the product, not what the picture looks like. It is built only from
+facts printed on the photo (a poster, a label, a package) plus general background about them:
+
+  * Florence-2 base (Microsoft, MIT, 0.23B) reads the text on the photo with its position, so the
+    fields of a strain card can be told apart: the name (largest text), Genetics, Aroma, Flavor,
+    Terpenes, the type (Indica / Sativa / Hybrid) and product words (Live Resin, Rosin, edibles, …).
+    It also gives a short description, used only for the colours of the flower.
+  * The Hebrew is written from those facts with fixed sentences: what a hybrid is, what aroma each
+    terpene is known for, what Live Resin is. Nothing is invented about a strain: what is not printed
+    on the photo is not said. Percentages, effects and health claims are never written.
 
 The result is an ordinary script: a chapter per photo with its own [תמונה: …] line, ready to edit.
 
@@ -24,36 +27,65 @@ from pathlib import Path
 
 GENERIC = {
     "california", "top", "strain", "strains", "of", "the", "premium", "collection", "thc", "cbd", "terpenes",
-    "terpene", "aroma", "flavor", "flavour", "effects", "indica", "sativa", "hybrid", "edition", "new", "best",
-    "year", "low", "high", "genetics", "lab", "tested", "quality", "flower", "flowers", "and", "&", "x", "/",
-    "edibles", "extracts", "infused", "with", "rich", "pure", "safe", "cannabis", "medical", "vape", "cookies",
-    "handcrafted", "recipe", "luxury", "packaging", "selected", "control",
+    "terpene", "aroma", "flavor", "flavour", "flavors", "effects", "effect", "indica", "sativa", "hybrid", "edition",
+    "new", "best", "year", "low", "high", "genetics", "lab", "tested", "quality", "flower", "flowers", "and", "&",
+    "x", "/", "edibles", "extracts", "infused", "with", "rich", "pure", "safe", "cannabis", "medical", "vape",
+    "cookies", "cookie", "handcrafted", "recipe", "luxury", "packaging", "selected", "control", "gold", "profile",
+    "delicious", "longer", "lasting", "style", "potency", "balance", "energy", "relax",
 }
-TERPENES = ["Myrcene", "Limonene", "Caryophyllene", "Linalool", "Pinene", "Humulene", "Terpinolene", "Ocimene",
-            "Bisabolol", "Nerolidol", "Valencene", "Geraniol", "Eucalyptol", "Farnesene"]
-KINDS = {"indica": "אינדיקה", "sativa": "סאטיבה", "hybrid": "היבריד"}
 
-# a sentence with any of these is about the picture as a document, or makes a claim: left out
-BANNED = re.compile(
-    r"text|written|writing|reads|read |word|letter|logo|font|poster|advertis|promotion|banner|brand|label|"
-    r"%|\bthc\b|\bcbd\b|effect|relief|sleep|relax|euphor|uplift|medical|medicin|health|lab\b|tested|potency|"
-    r"price|sale|deliver|order|design|image|picture|graphic|corner|overall|indicat|appears to|called|product|"
-    r"star|crown|\d", re.IGNORECASE)
-LEADS = [
-    (r"^the (image|picture|photo) (is|shows|features|depicts) (a |an )?(close-up|closeup|close up)( shot)? of ",
-     "A close-up of "),
-    (r"^the (image|picture|photo) (is|shows|features|depicts) (a |an )?(collage|collection|grid) of ", "A collection of "),
-    (r"^the (image|picture|photo) (shows|features|depicts) ", ""),
-    (r"^in the (center|middle|foreground)( of the (image|picture))?, (there is|there are) ", ""),
-    (r"^in the (center|middle|foreground)( of the (image|picture))?, ", ""),
-    (r"^(there is|there are) ", ""),
+# ----------------------------------------------------------------------------- what is said about each fact
+KINDS = {"indica": "אינדיקה", "sativa": "סאטיבה", "hybrid": "היבריד"}
+KIND_ABOUT = {
+    "indica": "זני אינדיקה מגיעים במקור מצמחים נמוכים וקומפקטיים, עם עלים רחבים.",
+    "sativa": "זני סאטיבה מגיעים במקור מצמחים גבוהים, עם עלים צרים וארוכים.",
+    "hybrid": "היבריד הוא הכלאה בין זני אינדיקה לזני סאטיבה, שמשלבת תכונות משני הצדדים.",
+}
+TERPENES = {
+    "Myrcene": "ניחוח אדמתי ומושקי", "Limonene": "ניחוח של הדרים", "Caryophyllene": "ניחוח פלפלי ומתובל",
+    "Linalool": "ניחוח פרחוני, כמו לבנדר", "Pinene": "ניחוח של יער אורנים", "Humulene": "ניחוח עצי, כמו כשות",
+    "Terpinolene": "ניחוח פרחוני וצמחי", "Ocimene": "ניחוח מתוק וצמחי", "Bisabolol": "ניחוח עדין של קמומיל",
+    "Valencene": "ניחוח מתוק של תפוזים", "Geraniol": "ניחוח של ורדים", "Eucalyptol": "ניחוח רענן של אקליפטוס",
+    "Farnesene": "ניחוח של תפוח ירוק", "Nerolidol": "ניחוח עצי ופרחוני",
+}
+TASTES = {
+    "sweet": "מתוק", "fruity": "פירותי", "fruit": "פירותי", "citrus": "הדרים", "gassy": "דלק", "gas": "דלק",
+    "fuel": "דלק", "diesel": "דיזל", "earth": "אדמה", "earthy": "אדמה", "berry": "פירות יער", "berries": "פירות יער",
+    "maple": "מייפל", "peach": "אפרסק", "grape": "ענבים", "pine": "אורן", "vanilla": "וניל", "chocolate": "שוקולד",
+    "cream": "שמנת", "creamy": "שמנת", "mint": "מנטה", "lemon": "לימון", "lime": "ליים", "orange": "תפוז",
+    "tropical": "פירות טרופיים", "spicy": "תבלינים", "spice": "תבלינים", "pepper": "פלפל", "peppery": "פלפל",
+    "floral": "פרחים", "wood": "עץ", "woody": "עץ", "herbal": "צמחי מרפא", "candy": "סוכריות", "cookie": "עוגיות",
+    "banana": "בננה", "guava": "גויאבה", "cherry": "דובדבן", "strawberry": "תות", "blueberry": "אוכמניות",
+    "coffee": "קפה", "cheese": "גבינה", "skunk": "סקאנק", "nutty": "אגוזים", "honey": "דבש", "mango": "מנגו",
+    "melon": "מלון", "apple": "תפוח", "grapefruit": "אשכולית", "lavender": "לבנדר", "cake": "עוגה",
+    "butter": "חמאה", "brownie": "בראוני", "caramel": "קרמל", "cinnamon": "קינמון", "sour": "חמצמץ",
+}
+EXTRACTS = [  # (words on the label, what it is)
+    ("live resin", "Live Resin", "Live Resin מופקת מצמחים שהוקפאו מיד אחרי הקטיף, כדי לשמור על הטרפנים."),
+    ("live rosin", "Live Rosin", "Live Rosin מופקת מצמחים טריים בחום ובלחץ בלבד, בלי ממיסים."),
+    ("rosin", "Rosin", "Rosin מופקת בחום ובלחץ בלבד, בלי ממיסים."),
+    ("distillate", "Distillate", "Distillate היא תמצית מזוקקת ונקייה, כמעט בלי טעם וריח משלה."),
+    ("full spectrum", "Full Spectrum", "Full Spectrum היא תמצית ששומרת על מגוון רחב של רכיבי הצמח."),
+    ("shatter", "Shatter", "Shatter היא תמצית שקופה וקשה, שנשברת כמו זכוכית."),
+    ("badder", "Badder", "Badder היא תמצית במרקם קרמי, שהוקצפה בזמן ההכנה."),
 ]
+COLORS = {"purple": "סגול", "violet": "סגול", "orange": "כתום", "green": "ירוק", "yellow": "צהוב", "red": "אדום",
+          "pink": "ורוד", "white": "לבן", "frosty": "לבן", "amber": "ענבר", "lime": "ירוק בהיר"}
+HEADINGS = {"genetics": "genetics", "lineage": "genetics", "cross": "genetics", "aroma": "aroma",
+            "flavor": "flavor", "flavour": "flavor", "taste": "flavor", "aroma / flavor": "aroma",
+            "aroma/flavor": "aroma", "terpenes": "terpenes", "effects": "skip", "effect": "skip", "thc": "skip",
+            "cbd": "skip", "type": "skip"}
 
 
 # ----------------------------------------------------------------------------- reading a photo
+def _box(quad) -> tuple[float, float, float, float]:
+    xs, ys = quad[0::2], quad[1::2]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def _height(quad) -> float:
-    ys = quad[1::2]
-    return max(ys) - min(ys)
+    _x0, y0, _x1, y1 = _box(quad)
+    return y1 - y0
 
 
 def _clean_label(s: str) -> str:
@@ -66,16 +98,29 @@ def _nice_case(s: str) -> str:
     return s
 
 
+def _words(lab: str) -> list[str]:
+    return [w for w in re.split(r"[\s·•.,]+", lab.lower()) if w]
+
+
+def _generic(w: str) -> bool:
+    """A plain word, also when the text reader misspelled it ("CANNABS", "PREMIUN")."""
+    if w in GENERIC or len(w) < 2 or w.isdigit() or w.strip("#").isdigit():
+        return True
+    return len(w) >= 5 and bool(difflib.get_close_matches(w, GENERIC, n=1, cutoff=0.8))
+
+
 def pick_title(labels: list[str], quads: list) -> str:
     """The largest text that is a name, not a generic word ("TOP STRAINS 2026", "THC 26%").
     A photo with many names of the same size (a chart of strains) has no single name: ""."""
     best, best_h, cands = "", 0.0, []
     for lab, q in zip(labels, quads):
-        lab = _clean_label(lab)
-        words = [w for w in re.split(r"[\s·•.,]+", lab.lower()) if w]
+        lab = _clean_label(re.split(r"\s+[-–—]\s+", lab)[0])     # "GOLD EDITION - (Hebrew read as Latin)"
+        words = _words(lab)
+        if any(re.search(r"\d", w) and re.search(r"[a-z]", w) and not re.match(r"^[a-z]+\d+$", w) for w in words):
+            continue                                              # misread text such as "ny7 2i0n"
         if not words or "%" in lab or len(lab) < 2 or len(lab) > 40:
             continue
-        if all(w in GENERIC or w.isdigit() or w.strip("#").isdigit() for w in words):
+        if all(_generic(w) for w in words):
             continue
         h = _height(q)
         cands.append(h)
@@ -86,48 +131,117 @@ def pick_title(labels: list[str], quads: list) -> str:
     return _nice_case(best)
 
 
-def facts(ocr_text: str) -> dict:
-    words = re.findall(r"[A-Za-z]+", ocr_text)
-    low = {w.lower() for w in words}
-    kinds = [k for k in KINDS if k in low]
-    terps = []
-    for w in words:
-        m = difflib.get_close_matches(w.capitalize(), TERPENES, n=1, cutoff=0.82)
-        if m and m[0] not in terps:
-            terps.append(m[0])
-    return {"kind": kinds[0] if len(kinds) == 1 else "", "terpenes": terps[:4]}
+def product_title(labels: list[str], quads: list) -> str:
+    """A product's name is often made of plain words ("CANNABIS" + "COOKIES"): the two largest lines."""
+    items = sorted(((_height(q), _box(q), _clean_label(l)) for l, q in zip(labels, quads)
+                    if _clean_label(l) and "%" not in l), key=lambda it: -it[0])
+    if not items:
+        return ""
+    h, (x0, y0, x1, y1), name = items[0]
+    # the line right above or below it, if it is part of the same name
+    near = [it for it in items[1:] if it[2].lower() != name.lower() and it[0] > h * 0.3
+            and (abs(it[1][3] - y0) < h * 0.6 or abs(it[1][1] - y1) < h * 0.6) and it[1][0] < x1 and it[1][2] > x0]
+    parts = [(y0, name)] + ([(near[0][1][1], near[0][2])] if near else [])
+    return " ".join(_nice_case(l) for _y, l in sorted(parts))
 
 
-def describe(caption: str, title: str = "", limit: int = 2) -> list[str]:
-    """English sentences about what the photo shows, without the poster talk."""
-    caption = re.sub(r"\s+", " ", caption).strip()
-    out = []
-    for s in re.split(r"(?<=[.!?])\s+", caption):
-        s = s.strip()
-        # "… a cannabis plant with the word "Lantz" written in gold letters at the top." → keep the part before
-        s = re.split(r",? with (the|a) (brand |strain )?(word|words|text|name|logo)\b|,? called\b|,? named\b", s)[0]
-        s = re.sub(r",? ?\b(in|of|at|on) the (center|centre|middle|top|bottom|left|right|foreground|background)"
-                   r"( (left|right))?( corner)?( of the (image|picture|poster))?", "", s)
-        s = re.sub(r"\b(of|in) the (image|picture|poster)\b", "", s).strip()
-        s = re.sub(r"\"[^\"]*\"", "", s).strip()
-        for pat, rep in LEADS:
-            s = re.sub(pat, rep, s, flags=re.IGNORECASE)
-        s = s.strip(" ,")
-        if not s or BANNED.search(s) or len(s.split()) < 4 or len(s.split()) > 28:
+def fields(labels: list[str], quads: list) -> dict[str, list[str]]:
+    """The values under each heading of a strain card ("Genetics" → "Pink Guava x", "Sunset Sherbet")."""
+    items = [(_clean_label(l), _box(q)) for l, q in zip(labels, quads)]
+    heads = [(HEADINGS[l.lower()], b) for l, b in items if l.lower() in HEADINGS]
+    out: dict[str, list[str]] = {}
+    for kind, (hx0, hy0, hx1, hy1) in heads:
+        if kind == "skip":
             continue
-        if title and title.lower() in s.lower():
-            continue
-        s = s[0].upper() + s[1:]
-        if not s.endswith("."):
-            s += "."
-        out.append(s)
-        if len(out) >= limit:
-            break
+        hh = hy1 - hy0
+        below = [b[1] for _k, b in heads if b[1] > hy0 + hh * 0.5 and b[0] < hx1 and b[2] > hx0]
+        stop = min(below) if below else float("inf")
+        vals = []
+        for lab, (x0, y0, x1, y1) in sorted(items, key=lambda it: it[1][1]):
+            if lab.lower() in HEADINGS or y0 < hy0 + hh * 0.5 or y0 >= stop:
+                continue
+            if x0 >= hx1 or x1 <= hx0 or (y1 - y0) > hh * 2.2 or y0 > hy1 + hh * 6:
+                continue
+            vals.append(lab)
+        if vals:
+            out.setdefault(kind, []).extend(vals)
     return out
 
 
+def parents(values: list[str]) -> list[str]:
+    s = " ".join(values)
+    parts = [p.strip(" ,") for p in re.split(r"\s+[x×X]\s*(?=\S)|\s+[x×X]$|\s*×\s*", s) if p.strip(" ,")]
+    return parts if 2 <= len(parts) <= 3 else []
+
+
+def tastes(values: list[str]) -> list[str]:
+    out = []
+    for w in re.findall(r"[A-Za-z]+", " ".join(values).lower()):
+        he = TASTES.get(w)
+        if he and he not in out:
+            out.append(he)
+    return out
+
+
+def flower_colors(caption: str) -> list[str]:
+    """Colours of the flower itself, from sentences about the plant (not the background or the text)."""
+    out = []
+    for s in re.split(r"(?<=[.!?])\s+", caption):
+        low = re.split(r"\b(?:on|against|with|in front of) (?:a|an|the) [\w\s-]*?background|\bthe background\b",
+                       s.lower())[0]
+        if not re.search(r"\b(bud|buds|flower|flowers|leaves|plant|hairs|pistils|nug|nugs)\b", low):
+            continue
+        if re.search(r"background|smoke|text|letter|font|logo|written|bag|box|jar|banner|crown|sky", low):
+            continue
+        for w in re.findall(r"[a-z]+", low):
+            he = COLORS.get(w)
+            if he and he not in out:
+                out.append(he)
+    return out[:3]
+
+
+def facts(ocr_text: str, labels: list[str] | None = None, quads: list | None = None, caption: str = "") -> dict:
+    words = re.findall(r"[A-Za-z]+", ocr_text)
+    low_text = " ".join(w.lower() for w in words)
+    low = set(low_text.split())
+    f = fields(labels or [], quads or [])
+    terps = []
+    for w in re.findall(r"[A-Za-z]+", " ".join(f.get("terpenes", [])) or ocr_text):
+        m = difflib.get_close_matches(w.capitalize(), list(TERPENES), n=1, cutoff=0.82)
+        if m and m[0] not in terps:
+            terps.append(m[0])
+    extracts, seen = [], set()
+    for key, name, about in EXTRACTS:
+        if all(w in low for w in key.split()) and not any(key in s for s in seen):
+            extracts.append((name, about))
+            seen.add(key)
+    product = ""
+    if {"edibles", "edible", "gummies"} & low or ({"cookies", "brownies", "chocolate"} & low and "infused" in low):
+        product = "edibles"
+    elif {"vape", "cartridge", "cart", "pen"} & low:
+        product = "vape"
+    elif extracts or {"extract", "extracts", "concentrate", "concentrates"} & low:
+        product = "extracts"
+    elif "flower" in low and ({"collection", "premium"} & low) and "strain" not in low:
+        product = "flower"
+    kinds = [k for k in KINDS if k in low]
+    return {
+        "kinds": kinds,
+        "kind": kinds[0] if len(kinds) == 1 else "",
+        "terpenes": terps[:4],
+        "parents": parents(f.get("genetics", [])),
+        "aroma": tastes(f.get("aroma", []) + f.get("flavor", [])),
+        "product": product,
+        "extracts": extracts,
+        "product_tastes": tastes([ocr_text]) if product == "edibles" else [],
+        "top_list": bool(re.search(r"\btop (\d+ )?strains?\b", low_text)),
+        "year": (re.findall(r"\b20[2-3]\d\b", ocr_text) or [""])[0],
+        "colors": flower_colors(caption),
+    }
+
+
 class Reader:
-    """Florence-2: a description of the photo and the text printed on it."""
+    """Florence-2: the text printed on the photo, with positions, and a short description."""
 
     def __init__(self, model_dir: Path):
         import torch
@@ -149,79 +263,113 @@ class Reader:
 
         img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
         img.thumbnail((1024, 1024))
+        ocr = self._run("<OCR_WITH_REGION>", img, 400)
         caption = self._run("<MORE_DETAILED_CAPTION>", img, 160)
-        ocr = self._run("<OCR_WITH_REGION>", img, 300)
         labels, quads = ocr.get("labels", []), ocr.get("quad_boxes", [])
         ocr_text = " ".join(_clean_label(l) for l in labels)
+        info = facts(ocr_text, labels, quads, caption)
         title = pick_title(labels, quads)
-        return {"path": path, "caption": caption, "ocr": ocr_text, "title": title,
-                "sentences": describe(caption, title), **facts(ocr_text)}
-
-
-class Translator:
-    """English → Hebrew with OPUS-MT. Names stay in English: they are never sent to the translator."""
-
-    def __init__(self, model_dir: Path):
-        import torch
-        from transformers import MarianMTModel, MarianTokenizer
-
-        self.torch = torch
-        self.tok = MarianTokenizer.from_pretrained(str(model_dir), local_files_only=True)
-        self.model = MarianMTModel.from_pretrained(str(model_dir), local_files_only=True).eval()
-
-    def __call__(self, sentences: list[str]) -> list[str]:
-        if not sentences:
-            return []
-        # "orange" alone is read as the fruit
-        src = [re.sub(r"\borange\b(?! (slice|slices|fruit|fruits|peel)\b)", "orange-colored", s) for s in sentences]
-        with self.torch.inference_mode():
-            enc = self.tok(src, return_tensors="pt", padding=True, truncation=True, max_length=256)
-            gen = self.model.generate(**enc, num_beams=4, max_new_tokens=200)
-        out = [t.strip() for t in self.tok.batch_decode(gen, skip_special_tokens=True)]
-        # the colour, not the fruit
-        return [re.sub(r"(^|[\s,])(ו?)תפוזים", r"\1\2כתומים", t) for t in out]
+        if info["product"] and (not title or all(_generic(w) for w in _words(title))):
+            title = product_title(labels, quads)
+        return {"path": path, "ocr": ocr_text, "title": title, **info}
 
 
 # ----------------------------------------------------------------------------- the script
 def he_list(items: list[str]) -> str:
+    """"A, B ו-C" (a hyphen before a Latin word, none before a Hebrew one)."""
     if len(items) < 2:
         return "".join(items)
-    return ", ".join(items[:-1]) + " ו-" + items[-1]
+    last = items[-1]
+    joint = "ו-" if re.match(r"[A-Za-z0-9]", last) else "ו"
+    return ", ".join(items[:-1]) + " " + joint + last
 
 
-def compose(reads: list[dict], hebrew: list[list[str]], title: str = "") -> str:
-    """One chapter per photo: its name as the chapter card, then what the photo shows, in Hebrew."""
+def _to(name: str) -> str:
+    return ("ל-" if re.match(r"[A-Za-z0-9]", name) else "ל") + name
+
+
+def explain(r: dict, said_before: set) -> list[str]:
+    """Sentences about one strain or product, from what is printed on its photo."""
+    name = r["title"]
+    out: list[str] = []
+    product = r.get("product")
+    if product == "edibles":
+        out.append(f"{name}: מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו." if name else
+                   "מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו.")
+        if r.get("product_tastes"):
+            out.append(f"בסדרה יש טעמים כמו {he_list(r['product_tastes'][:5])}.")
+    elif product == "vape":
+        out.append(f"{name}: מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת." if name else
+                   "מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת.")
+    elif product == "extracts":
+        out.append(f"{name}: תמציות, כלומר החומרים הפעילים והטרפנים שהופרדו מהצמח." if name else
+                   "תמציות, כלומר החומרים הפעילים והטרפנים שהופרדו מהצמח.")
+    elif product == "flower":
+        out.append(f"{name}: תפרחות מיובשות של הצמח, כמו שהן אחרי הייבוש והייבון." if name else
+                   "תפרחות מיובשות של הצמח, כמו שהן אחרי הייבוש והייבון.")
+    elif name and r.get("kind"):
+        out.append(f"{name} הוא זן {KINDS[r['kind']]}.")
+    elif name:
+        out.append(f"{name}.")
+
+    if r.get("extracts"):
+        names = [n for n, _a in r["extracts"]]
+        out.append(f"בסדרה יש כמה סוגי תמציות: {he_list(names)}." if len(names) > 1 else f"התמצית היא {names[0]}.")
+        out += [a for _n, a in r["extracts"][:3]]
+    if product and len(r.get("kinds", [])) >= 2:
+        out.append(f"יש גרסאות {he_list([KINDS[k] for k in r['kinds']])}.")
+        if "kinds-all" not in said_before:
+            out.append("אינדיקה וסאטיבה הן שתי המשפחות הגדולות של הצמח, והיבריד הוא הכלאה ביניהן.")
+            said_before.add("kinds-all")
+    elif r.get("kind") and r["kind"] not in said_before:
+        out.append(KIND_ABOUT[r["kind"]])
+        said_before.add(r["kind"])
+
+    if not product and name and r.get("top_list"):
+        out.append(f"הוא מופיע ברשימת הזנים המובילים של {r['year']}." if r.get("year") else
+                   "הוא מופיע ברשימת הזנים המובילים.")
+    if r.get("parents"):
+        p = r["parents"]
+        out.append(f"הגנטיקה שלו היא הכלאה בין {p[0]} {_to(p[1])}." if len(p) == 2 else
+                   f"הגנטיקה שלו משלבת את {he_list(p)}.")
+    if r.get("aroma"):
+        out.append(f"בניחוח ובטעם יש נגיעות של {he_list(r['aroma'][:5])}.")
+    if r.get("colors") and not product:
+        out.append(f"התפרחות שלו בגוונים של {he_list(r['colors'])}.")
+    if r.get("terpenes"):
+        t = r["terpenes"]
+        if "terpenes" not in said_before:
+            out.append("טרפנים הם החומרים שנותנים לכל זן את הריח והטעם שלו.")
+            said_before.add("terpenes")
+        out.append(f"הטרפנים הבולטים בו: {he_list(t)}." if not product else f"הטרפנים: {he_list(t)}.")
+        notes = [f"{x} מוכר ב{TERPENES[x]}" for x in t[:2]]
+        out.append(notes[0] + (f", ו-{notes[1]}." if len(notes) > 1 else "."))
+    return out
+
+
+def compose(reads: list[dict], title: str = "") -> str:
+    """One chapter per photo: its name as the chapter card, then an explanation of the strain or product."""
     names = list(dict.fromkeys(r["title"] for r in reads if r["title"]))
+    said: set = set()
     lines: list[str] = []
     if title:
         lines.append(f"# {title}")
-    pairs = list(zip(reads, hebrew))
+    pairs = list(reads)
     if reads:
         intro = [f"{title}." if title else ""]
         if not reads[0]["title"]:
-            intro += hebrew[0][:1]       # a first photo without a name (an overview) opens the film
-            pairs = pairs[1:]
+            pairs = pairs[1:]                # a first photo without a name (an overview) opens the film
         if len(names) >= 2:
             intro.append(f"בסרט הזה: {he_list(names[:6])}.")
-        elif not title and len(intro) == 1:
-            intro.append("סיור קצר בתמונות.")
+        elif not title:
+            intro.append("סיור קצר בין הזנים והמוצרים.")
         lines += [f"[תמונה: {reads[0]['path']}]", " ".join(x for x in intro if x), ""]
-    for r, he in pairs:
-        name = r["title"]
-        if name:
-            lines.append(f"# {name}")
+    for r in pairs:
+        if r["title"]:
+            lines.append(f"# {r['title']}")
         lines.append(f"[תמונה: {r['path']}]")
-        said = []
-        if name and r.get("kind"):
-            said.append(f"{name}, זן {KINDS[r['kind']]}.")
-        elif name:
-            said.append(f"{name}.")
-        said += he
-        if r.get("terpenes"):
-            said.append(f"בין הטרפנים: {he_list(r['terpenes'])}.")
-        if not he and not r.get("terpenes"):
-            said.append("כאן אפשר להוסיף כמה מילים על התמונה." if not name else "")
-        lines.append(" ".join(s for s in said if s))
+        said_now = explain(r, said)
+        lines.append(" ".join(said_now) if said_now else "כאן אפשר לכתוב כמה מילים על הזן או המוצר.")
         lines.append("")
     if title:
         lines.append(f"# {title}")
@@ -238,11 +386,8 @@ def write_script(photos: list[str], title: str = "", emit=lambda e: None) -> str
     for i, p in enumerate(photos):
         emit({"event": "progress", "i": i, "n": len(photos), "elapsed": time.time() - t0})
         reads.append(reader.read(p))
-    del reader
     emit({"event": "progress", "i": len(photos), "n": len(photos), "elapsed": time.time() - t0})
-    tr = Translator(asset_dir("he-writer"))
-    hebrew = [tr(r["sentences"]) for r in reads]
-    return compose(reads, hebrew, title)
+    return compose(reads, title)
 
 
 def main(argv: list[str]) -> int:

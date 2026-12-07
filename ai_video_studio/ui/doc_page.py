@@ -263,9 +263,10 @@ class DocPage(QWidget):
         prow.addStretch()
         pv.addLayout(prow)
         self.auto_btn = button(tr("Write narration from the photos"), "create", "Ghost")
-        self.auto_btn.setToolTip(tr("The computer looks at your photos, reads the names printed on them and writes "
-                                    "a Hebrew script: a chapter per photo. Everything runs on this computer. "
-                                    "Edit the text as you like before building."))
+        self.auto_btn.setToolTip(tr("The computer reads what is printed on your photos (the name, genetics, aroma, "
+                                    "terpenes, product type) and writes a Hebrew script that explains each strain or "
+                                    "product: a chapter per photo. Everything runs on this computer. Edit the text as "
+                                    "you like before building."))
         self.auto_btn.clicked.connect(lambda: self._auto_write(ask=True))
         self.auto_btn.hide()
         pv.addWidget(self.auto_btn)
@@ -453,8 +454,8 @@ class DocPage(QWidget):
             return
         if not auto_ready():
             if QMessageBox.question(self, tr("Write narration from the photos"), tr(
-                    "To write narration from photos, the computer needs a small photo reader and an "
-                    "English → Hebrew translator ({gb} GB, once). They run on this computer only. Download now?")
+                    "To write narration from photos, the computer needs a small photo reader ({gb} GB, once). "
+                    "It runs on this computer only. Download now?")
                     .format(gb=f"{AUTO_GB:.1f}")) != QMessageBox.Yes:
                 return
             self._auto_after_dl = True

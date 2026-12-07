@@ -570,13 +570,12 @@ HE = {
     "Hebrew voice “Shaul” (VITS)": "קול עברי „שאול” (VITS)",
     "LCM Dreamshaper v7 (scene images)": "LCM Dreamshaper v7 (תמונות סצנות)",
     "Florence-2 base (describes photos, reads their text)": "Florence-2 base (מתאר תמונות וקורא את הכתוב בהן)",
-    "English → Hebrew translator (OPUS-MT)": "מתרגם אנגלית → עברית (OPUS-MT)",
     "Write narration from the photos": "כתוב מלל מהתמונות",
-    "The computer looks at your photos, reads the names printed on them and writes a Hebrew script: a chapter per photo. Everything runs on this computer. Edit the text as you like before building.":
-        "המחשב מסתכל בתמונות שלך, קורא את השמות שכתובים עליהן וכותב תסריט בעברית, פרק לכל תמונה. הכול רץ על המחשב הזה. אפשר לערוך את הטקסט לפני הבנייה.",
+    "The computer reads what is printed on your photos (the name, genetics, aroma, terpenes, product type) and writes a Hebrew script that explains each strain or product: a chapter per photo. Everything runs on this computer. Edit the text as you like before building.":
+        "המחשב קורא את מה שכתוב על התמונות (השם, הגנטיקה, הניחוח, הטרפנים, סוג המוצר) וכותב תסריט בעברית שמסביר על כל זן או מוצר, פרק לכל תמונה. הכול רץ על המחשב הזה. אפשר לערוך את הטקסט לפני הבנייה.",
     "Replace the current script with a new one written from the photos?": "להחליף את התסריט הנוכחי בתסריט חדש שייכתב מהתמונות?",
-    "To write narration from photos, the computer needs a small photo reader and an English → Hebrew translator ({gb} GB, once). They run on this computer only. Download now?":
-        "כדי לכתוב מלל מהתמונות, המחשב צריך קורא תמונות קטן ומתרגם מאנגלית לעברית ({gb} GB, פעם אחת). הם רצים רק על המחשב הזה. להוריד עכשיו?",
+    "To write narration from photos, the computer needs a small photo reader ({gb} GB, once). It runs on this computer only. Download now?":
+        "כדי לכתוב מלל מהתמונות, המחשב צריך קורא תמונות קטן ({gb} GB, פעם אחת). הוא רץ רק על המחשב הזה. להוריד עכשיו?",
     "Downloading the photo reader: {a} / {b} GB": "מוריד את קורא התמונות: {a} / {b} GB",
     "Looking at the photos…": "מסתכל בתמונות…",
     "Looking at photo {a} of {b}…": "מסתכל בתמונה {a} מתוך {b}…",

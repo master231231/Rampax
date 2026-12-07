@@ -3,6 +3,7 @@
 - Hebrew narration: Phonikud (adds Hebrew vowel marks, MIT) + "Shaul" VITS voice (MIT).
 - Scene images: LCM Dreamshaper v7 (MIT), 4–6 steps, practical on a CPU.
 - Image prompts: the Hebrew → English translator (OPUS-MT, CC-BY 4.0) from the prompt tools.
+- Narration from photos (optional): Florence-2 base (MIT) reads the text printed on the photos.
 """
 from __future__ import annotations
 
@@ -39,10 +40,6 @@ AUTO_ASSETS = [
                   "model.safetensors", "added_tokens.json", "merges.txt", "vocab.json", "tokenizer.json",
                   "tokenizer_config.json", "special_tokens_map.json"],
      "gb": 0.46, "license_name": "MIT", "license_url": "https://huggingface.co/florence-community/Florence-2-base"},
-    {"id": "he-writer", "name": "English → Hebrew translator (OPUS-MT)", "repo_id": "Helsinki-NLP/opus-mt-en-he",
-     "patterns": ["config.json", "generation_config.json", "pytorch_model.bin", "source.spm", "target.spm",
-                  "tokenizer_config.json", "vocab.json"],
-     "gb": 0.3, "license_name": "Apache 2.0", "license_url": "https://huggingface.co/Helsinki-NLP/opus-mt-en-he"},
 ]
 AUTO_GB = sum(a["gb"] for a in AUTO_ASSETS)
 
