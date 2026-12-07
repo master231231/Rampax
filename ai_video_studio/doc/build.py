@@ -392,7 +392,7 @@ def animate(sc, images: dict, proj: dict, folder: Path, prog: Progress) -> dict[
     import torch
 
     gpu = torch.cuda.is_available() or (getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
-    # without a graphics card: a shorter clip (played forward and back) and fewer steps keep it near an hour
+    # without a graphics card: a shorter clip (played forward and back) and fewer steps: ~7–10 min a scene
     frames = int(proj.get("animate_frames", 33 if gpu else 25))
     steps = int(proj.get("animate_steps", 20 if gpu else 16))
     res = proj.get("animate_resolution", "Draft")

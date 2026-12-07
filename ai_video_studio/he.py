@@ -79,13 +79,13 @@ HE = {
     "Simple camera move": "תנועת מצלמה פשוטה",
     "Real AI video: first scene of each chapter (slow)": "וידאו AI אמיתי: סצנה ראשונה בכל פרק (איטי)",
     "Real AI video: every scene (very slow)": "וידאו AI אמיתי: כל הסצנות (איטי מאוד)",
-    "3D depth motion: the computer measures what is near and far in each picture, and the camera moves through it like a real shot. Seconds per picture.\n\nReal AI video: the video model animates the picture itself (leaves move, light changes). Without a graphics card this takes about an hour or more per scene, so use it for a few scenes. Needs the video model with image-to-video.":
-        "תנועת עומק תלת־ממדית: המחשב מודד מה קרוב ומה רחוק בכל תמונה, והמצלמה נעה בתוכה כמו בצילום אמיתי. כמה שניות לתמונה.\n\nוידאו AI אמיתי: מודל הווידאו מנפיש את התמונה עצמה (עלים זזים, אור משתנה). בלי כרטיס מסך זה לוקח בערך שעה או יותר לכל סצנה, אז כדאי להשתמש בזה לכמה סצנות בלבד. צריך את מודל הווידאו עם תמונה ← וידאו.",
+    "3D depth motion: the computer measures what is near and far in each picture, and the camera moves through it like a real shot. Seconds per picture.\n\nReal AI video: the video model animates the picture itself (leaves move, light changes). Without a graphics card this takes about 10 minutes per scene. Needs the video model with image-to-video.":
+        "תנועת עומק תלת־ממדית: המחשב מודד מה קרוב ומה רחוק בכל תמונה, והמצלמה נעה בתוכה כמו בצילום אמיתי. כמה שניות לתמונה.\n\nוידאו AI אמיתי: מודל הווידאו מנפיש את התמונה עצמה (עלים זזים, אור משתנה). בלי כרטיס מסך זה לוקח בערך 10 דקות לכל סצנה. צריך את מודל הווידאו עם תמונה ← וידאו.",
     "Real AI video": "וידאו AI אמיתי",
     "Real AI video needs Wan 2.1 1.3B with image-to-video. Install it on the Models page, or choose 3D depth motion.":
         "וידאו AI אמיתי צריך את Wan 2.1 1.3B עם תמונה ← וידאו. אפשר להתקין אותו בעמוד \"מודלים\", או לבחור תנועת עומק תלת־ממדית.",
-    "This computer has no graphics card, so each AI scene takes about an hour or more. {n} scenes ≈ {t}. You can stop at any time: finished scenes are kept and the next build continues. Start?":
-        "במחשב הזה אין כרטיס מסך, אז כל סצנת AI לוקחת בערך שעה או יותר. {n} סצנות ≈ {t}. אפשר לעצור בכל רגע: סצנות שהסתיימו נשמרות, והבנייה הבאה ממשיכה מאותו מקום. להתחיל?",
+    "This computer has no graphics card, so each AI scene takes about 10 minutes. {n} scenes ≈ {t}. You can stop at any time: finished scenes are kept and the next build continues. Start?":
+        "במחשב הזה אין כרטיס מסך, אז כל סצנת AI לוקחת בערך 10 דקות. {n} סצנות ≈ {t}. אפשר לעצור בכל רגע: סצנות שהסתיימו נשמרות, והבנייה הבאה ממשיכה מאותו מקום. להתחיל?",
     "Animating a scene failed: {e}": "הנפשת סצנה נכשלה: {e}",
     "Measuring depth in the pictures": "מודד עומק בתמונות",
     "Animating scenes with AI": "מנפיש סצנות עם AI",

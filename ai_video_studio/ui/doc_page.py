@@ -49,7 +49,7 @@ HOWTO = """<div dir="rtl">
 <p><b>סרטון מהתמונות שלך:</b> בצד, תחת <b>„התמונות שלי לסרט”</b>, בוחרים תמונות (או גוררים אותן לשם) ומדביקים את הטקסט.
 התמונות מוצגות לפי הסדר של שמות הקבצים (1, 2, 3…), והקריינות מתחלקת עליהן לאורך כל הסרט.</p>
 <p><b>תנועה:</b> „תנועת עומק תלת־ממדית” גורמת לכל תמונה לזוז כמו צילום אמיתי, בכמה שניות לתמונה.
-„וידאו AI אמיתי” מנפיש את התמונה עצמה, אבל בלי כרטיס מסך זה כשעה או יותר לכל סצנה.</p>
+„וידאו AI אמיתי” מנפיש את התמונה עצמה, אבל בלי כרטיס מסך זה כ־10 דקות לכל סצנה.</p>
 <p><b>תמיד להראות:</b> מה שכותבים בשדה הזה (למשל <b>cannabis bud</b>) נוסף לכל תמונה שהמחשב יוצר.
 המודל מצייר מראה כללי ולא מכיר זנים, מוצרים או אנשים מסוימים. בשבילם צריך תמונות שלך.</p>
 <p><b>אורך:</b> בערך 130 מילים = דקה של סרט. לסרט של 8–10 דקות צריך כ־1,100–1,300 מילים.</p>
@@ -69,7 +69,7 @@ def _is_photo_line(visual: str) -> bool:
         return True
 
 
-AI_CPU_S = 60 * 60     # one AI-animated scene without a graphics card (25 frames, 16 steps, 4-core CPU)
+AI_CPU_S = 12 * 60     # one AI-animated scene without a graphics card (25 frames, 16 steps: ~7–10 min on a 4-core CPU)
 
 
 class _ScriptEdit(QPlainTextEdit):
@@ -311,8 +311,8 @@ class DocPage(QWidget):
         self.motion_cb.setToolTip(tr(
             "3D depth motion: the computer measures what is near and far in each picture, and the camera moves "
             "through it like a real shot. Seconds per picture.\n\nReal AI video: the video model animates the "
-            "picture itself (leaves move, light changes). Without a graphics card this takes about an hour or more "
-            "per scene, so use it for a few scenes. Needs the video model with image-to-video."))
+            "picture itself (leaves move, light changes). Without a graphics card this takes about 10 minutes "
+            "per scene. Needs the video model with image-to-video."))
         self.motion_cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.motion_cb.setMinimumContentsLength(12)
         self.motion_cb.currentIndexChanged.connect(self._estimate)
@@ -513,7 +513,7 @@ class DocPage(QWidget):
                 return
             n = self._ai_scenes()
             if self._cpu() and QMessageBox.question(self, tr("Real AI video"), tr(
-                    "This computer has no graphics card, so each AI scene takes about an hour or more. "
+                    "This computer has no graphics card, so each AI scene takes about 10 minutes. "
                     "{n} scenes ≈ {t}. You can stop at any time: finished scenes are kept and the next build "
                     "continues. Start?").format(n=n, t=fmt_duration(n * AI_CPU_S))) != QMessageBox.Yes:
                 return
