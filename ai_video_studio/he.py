@@ -528,6 +528,7 @@ HE = {
     "This usually means the computer ran out of memory. Close other programs and try again.": "בדרך כלל זה אומר שנגמר הזיכרון. סגור תוכנות אחרות ונסה שוב.",
     "A documentary is being built. Quit and stop it? Finished scenes are kept.": "סרט דוקומנטרי בבנייה. לצאת ולעצור? סצנות שכבר נוצרו נשמרות.",
     "Phonikud (Hebrew vowel marks)": "Phonikud (ניקוד עברי)",
+    "Phonikud tokenizer (DictaBERT)": "מפרק המילים של Phonikud (DictaBERT)",
     "Hebrew voice “Shaul” (VITS)": "קול עברי „שאול” (VITS)",
     "LCM Dreamshaper v7 (scene images)": "LCM Dreamshaper v7 (תמונות סצנות)",
 }

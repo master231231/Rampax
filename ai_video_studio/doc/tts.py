@@ -13,14 +13,33 @@ import numpy as np
 SR = 22050
 
 
+def _phonikud(model_path, tokenizer_path):
+    """Phonikud with its tokenizer read from disk (the package would fetch it from the internet)."""
+    import phonikud_onnx.model as pm
+    from phonikud_onnx import Phonikud
+    from tokenizers import Tokenizer
+
+    class _LocalTokenizer:
+        @staticmethod
+        def from_pretrained(_name, *a, **k):
+            return Tokenizer.from_file(str(tokenizer_path))
+
+    real = pm.Tokenizer
+    pm.Tokenizer = _LocalTokenizer
+    try:
+        return Phonikud(str(model_path))
+    finally:
+        pm.Tokenizer = real
+
+
 class HebrewTTS:
     def __init__(self):
         import onnxruntime as ort
-        from phonikud_onnx import Phonikud
 
         from .assets import asset_dir
 
-        self.dia = Phonikud(str(asset_dir("phonikud") / "phonikud-1.0.int8.onnx"))
+        self.dia = _phonikud(asset_dir("phonikud") / "phonikud-1.0.int8.onnx",
+                             asset_dir("phonikud-tokenizer") / "tokenizer.json")
         vd = asset_dir("voice-shaul")
         cfg = json.loads((vd / "config.json").read_text(encoding="utf-8"))
         self.map = cfg["phoneme_id_map"]
