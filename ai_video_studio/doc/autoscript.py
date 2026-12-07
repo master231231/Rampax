@@ -66,6 +66,11 @@ EXTRACTS = [  # (words on the label, what it is)
     ("rosin", "Rosin", "Rosin מופקת בחום ובלחץ בלבד, בלי ממיסים."),
     ("distillate", "Distillate", "Distillate היא תמצית מזוקקת ונקייה, כמעט בלי טעם וריח משלה."),
     ("full spectrum", "Full Spectrum", "Full Spectrum היא תמצית ששומרת על מגוון רחב של רכיבי הצמח."),
+    ("dry sift", "Dry Sift", "Dry Sift מופק בניעור ובסינון יבש של הטריכומות דרך רשתות דקות."),
+    ("ice hash", "Ice Hash", "Ice Hash מופק במים קרים וקרח, שמפרידים את הטריכומות מהצמח."),
+    ("bubble hash", "Bubble Hash", "Bubble Hash מופק במים קרים וקרח, שמפרידים את הטריכומות מהצמח."),
+    ("charas", "Charas", "Charas הוא חשיש מסורתי מהודו ומנפאל, שמופק בשפשוף ידני של צמחים חיים."),
+    ("live hash", "Live Hash", "Live Hash מופק מצמחים טריים שהוקפאו מיד אחרי הקטיף."),
     ("shatter", "Shatter", "Shatter היא תמצית שקופה וקשה, שנשברת כמו זכוכית."),
     ("badder", "Badder", "Badder היא תמצית במרקם קרמי, שהוקצפה בזמן ההכנה."),
 ]
@@ -89,13 +94,12 @@ def _height(quad) -> float:
 
 
 def _clean_label(s: str) -> str:
-    return re.sub(r"\s+", " ", s.replace("</s>", "").replace("<s>", "")).strip(" .,:-·•|")
+    s = re.sub(r"[®™©]", "", s.replace("</s>", "").replace("<s>", ""))
+    return re.sub(r"\s+", " ", s).strip(" .,:-·•|")
 
 
 def _nice_case(s: str) -> str:
-    if s.isupper() and not re.search(r"\d", s) and len(s) > 3:
-        return " ".join(w.capitalize() for w in s.split())
-    return s
+    return " ".join(w.capitalize() if w.isupper() and w.isalpha() and len(w) > 3 else w for w in s.split())
 
 
 def _words(lab: str) -> list[str]:
@@ -128,6 +132,19 @@ def pick_title(labels: list[str], quads: list) -> str:
             best, best_h = lab, h
     if sum(1 for h in cands if h >= best_h * 0.6) >= 4:
         return ""
+    bi = next((i for i, l in enumerate(labels) if _clean_label(re.split(r"\s+[-–—]\s+", l)[0]) == best), None)
+    if bi is not None:
+        x0, y0, x1, y1 = _box(quads[bi])
+        for l, q in zip(labels, quads):
+            lab = _clean_label(l)
+            bx0, by0, bx1, by1 = _box(q)
+            if lab == best or lab.lower() == best.lower() or not re.fullmatch(r"[A-Za-z][A-Za-z' ]+", lab):
+                continue
+            if all(_generic(w) for w in _words(lab)) or (by1 - by0) < best_h * 0.5:
+                continue
+            if bx0 < x1 and bx1 > x0 and by0 > y0 + best_h * 0.35 and by0 - y1 < best_h * 0.8:
+                best = f"{best} {lab}"                          # the line right below
+                break
     return _nice_case(best)
 
 
@@ -205,18 +222,31 @@ def facts(ocr_text: str, labels: list[str] | None = None, quads: list | None = N
     low_text = " ".join(w.lower() for w in words)
     low = set(low_text.split())
     f = fields(labels or [], quads or [])
+    if not f.get("genetics"):
+        for lab in labels or []:
+            lab = _clean_label(lab)
+            if re.fullmatch(r"[A-Z][\w' #.-]*(\s+[x×X]\s+[A-Z][\w' #.-]*){1,2}", lab) and len(lab) < 60:
+                f["genetics"] = [lab]
+                break
+    # "No Added Distillate", "no solvents": what a product does not contain is not one of its kinds
+    low_text = re.sub(r"\bno (added )?\w+", " ", low_text)
+    low = set(low_text.split())
     terps = []
     for w in re.findall(r"[A-Za-z]+", " ".join(f.get("terpenes", [])) or ocr_text):
         m = difflib.get_close_matches(w.capitalize(), list(TERPENES), n=1, cutoff=0.82)
         if m and m[0] not in terps:
             terps.append(m[0])
+    if not f.get("terpenes") and len(terps) < 2:
+        terps = []          # one terpene word alone (an award category, a slogan) is not the strain's profile
     extracts, seen = [], set()
     for key, name, about in EXTRACTS:
         if all(w in low for w in key.split()) and not any(key in s for s in seen):
             extracts.append((name, about))
             seen.add(key)
     product = ""
-    if {"edibles", "edible", "gummies"} & low or ({"cookies", "brownies", "chocolate"} & low and "infused" in low):
+    if {"hashish", "hash", "charas"} & low:
+        product = "hash"
+    elif {"edibles", "edible", "gummies"} & low or ({"cookies", "brownies", "chocolate"} & low and "infused" in low):
         product = "edibles"
     elif {"vape", "cartridge", "cart", "pen"} & low:
         product = "vape"
@@ -298,6 +328,9 @@ def explain(r: dict, said_before: set) -> list[str]:
                    "מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו.")
         if r.get("product_tastes"):
             out.append(f"בסדרה יש טעמים כמו {he_list(r['product_tastes'][:5])}.")
+    elif product == "hash":
+        out.append(f"{name}: תמצית שמופקת מהטריכומות, השערות הדביקות שעל התפרחת, ונדחסת לגוש." if name else
+                   "חשיש הוא תמצית שמופקת מהטריכומות, השערות הדביקות שעל התפרחת, ונדחסת לגוש.")
     elif product == "vape":
         out.append(f"{name}: מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת." if name else
                    "מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת.")
@@ -314,8 +347,12 @@ def explain(r: dict, said_before: set) -> list[str]:
 
     if r.get("extracts"):
         names = [n for n, _a in r["extracts"]]
-        out.append(f"בסדרה יש כמה סוגי תמציות: {he_list(names)}." if len(names) > 1 else f"התמצית היא {names[0]}.")
-        out += [a for _n, a in r["extracts"][:3]]
+        if product == "hash":
+            out.append(f"יש כמה סוגים נפוצים: {he_list(names)}." if len(names) > 1 else f"הסוג: {names[0]}.")
+        else:
+            out.append(f"בסדרה יש כמה סוגי תמציות: {he_list(names)}." if len(names) > 1 else
+                       f"התמצית היא {names[0]}.")
+        out += [a for _n, a in r["extracts"][:4]]
     if product and len(r.get("kinds", [])) >= 2:
         out.append(f"יש גרסאות {he_list([KINDS[k] for k in r['kinds']])}.")
         if "kinds-all" not in said_before:

@@ -345,3 +345,25 @@ def test_narration_from_photos_explains_the_strain():
     from ai_video_studio.doc.script import parse
 
     assert len(parse(text, "California 2026").shots) >= 3
+
+
+def test_narration_from_photos_posters_with_hebrew_fields():
+    from ai_video_studio.doc.autoscript import compose, facts, pick_title
+
+    box = lambda x, y, w, h: [x, y, x + w, y, x + w, y + h, x, y + h]
+    # a name over two overlapping lines; Hebrew field names are unreadable, the genetics line still counts
+    labels = ["Blueberry", "Grape Gas x Lantz", "Caviar", "D'I'D'19 IT", "Limonee", "Mycene", "Nerolidol"]
+    quads = [box(188, 95, 560, 188), box(805, 173, 186, 27), box(290, 188, 378, 165), box(463, 314, 158, 37),
+             box(1032, 660, 100, 20), box(1032, 690, 100, 20), box(1032, 720, 100, 20)]
+    assert pick_title(labels, quads) == "Blueberry Caviar"
+    f = facts(" ".join(labels), labels, quads)
+    assert f["parents"] == ["Grape Gas", "Lantz"] and f["terpenes"] == ["Limonene", "Myrcene", "Nerolidol"]
+    # one terpene word alone (an award category) is not a terpene profile
+    assert facts("SOUR Daddy GDP x Sour Grapes x Pluto Pinene n'n'n1u7u")["terpenes"] == []
+    # hash and its kinds; "No Added Distillate" is not a distillate
+    h = facts("HASHISH DRY SIFT ICE HASH CHARAS LIVE HASH")
+    assert h["product"] == "hash" and [n for n, _a in h["extracts"]] == ["Dry Sift", "Ice Hash", "Charas", "Live Hash"]
+    v = facts("Jungle Boys LIVE ROSIN PREMIUM VAPE Solventless No Added Distillate")
+    assert v["product"] == "vape" and [n for n, _a in v["extracts"]] == ["Live Rosin"]
+    text = compose([{"path": "/p/h.png", "title": "Hashish", **h}], "")
+    assert "Charas הוא חשיש מסורתי" in text
