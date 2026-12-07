@@ -46,6 +46,7 @@ class CreatePage(QWidget):
         self.last_job: str | None = None
         self._enhanced_text = ""
         self._enhance_req = ""
+        self._cpu_only = not _has_gpu()
         self._build()
         self.refresh_models()
         jobs.jobAdded.connect(self._job_changed)
@@ -278,6 +279,12 @@ class CreatePage(QWidget):
         pv.addWidget(Collapsible("Advanced", adv, expanded=False))
         pv.addStretch()
 
+        for cb in panel.findChildren(QComboBox):
+            # Don't let long item texts widen the panel.
+            cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(6)
+            cb.view().setMinimumWidth(260)
+        self.motion_lbl.setFixedWidth(64)
         scroll = QScrollArea()
         scroll.setWidget(panel)
         scroll.setWidgetResizable(True)
@@ -481,16 +488,16 @@ class CreatePage(QWidget):
         if not req:
             return
         spec = self.spec
-        if (spec.resolutions[req["resolution"]].get(req["aspect"], (0, 0))[0] >= 1200 and
-                self.jobs.engine.running is False and Settings.load().memory_mode == "cpu"):
-            if QMessageBox.question(self, "Large render on CPU",
-                                    "720p on CPU can take many hours. Continue?") != QMessageBox.Yes:
+        if self._cpu_only and req["width"] * req["height"] > 500 * 300 and not getattr(self, "_cpu_warned", False):
+            self._cpu_warned = True
+            if QMessageBox.question(self, "Rendering on CPU",
+                                    "No GPU is available, so this renders on the CPU. Resolutions above Draft "
+                                    "can take an hour or more. Continue?") != QMessageBox.Yes:
                 return
         jid = self.jobs.submit(req)
         if not self.active_job or self.jobs.jobs[self.active_job].status in ("done", "failed", "cancelled"):
             self.active_job = jid
         self._job_changed(jid)
-        Settings.load().__class__  # noqa: B018 (settings reloaded on next use)
         s = Settings.load()
         s.default_model = spec.id
         s.save()
@@ -618,3 +625,13 @@ class CreatePage(QWidget):
 class _LeftClick:
     def button(self):
         return Qt.LeftButton
+
+
+def _has_gpu() -> bool:
+    """Cheap GPU check for the GUI process (doesn't import torch)."""
+    from ..core.hardware import _apple_gpu, _nvidia_smi, _rocm_smi
+
+    try:
+        return bool(_nvidia_smi()[0] or _rocm_smi() or _apple_gpu(16))
+    except Exception:
+        return True

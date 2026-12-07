@@ -169,10 +169,12 @@ AMX-BF16, 16 GB RAM, no GPU) using Wan 2.1 T2V 1.3B in bf16 with staged encoding
 | Clip | Settings | Time |
 |---|---|---|
 | Sailboat (setup verification) | 480×272, 9 frames, 8 steps | 2 min |
-| Luxury greenhouse (prompt assistant, dolly-in) | 480×272, 33 frames, 25 steps | ≈ 11 min |
-| Image-to-video (VACE 1.3B) | 480×272, 17 frames, 20 steps | see `docs/samples` |
+| Luxury greenhouse (your example prompt, Enhance, dolly-in) | 480×272, 33 frames, 25 steps | 13 min |
+| Image-to-video, VACE 1.3B (official Wan example image), run from the GUI with pause/resume | 272×480, 17 frames, 20 steps | 9 min 43 s |
 
 On an NVIDIA GPU the same clips take seconds to a couple of minutes.
+
+Screenshots are in `docs/screenshots/`.
 
 ## Troubleshooting
 
