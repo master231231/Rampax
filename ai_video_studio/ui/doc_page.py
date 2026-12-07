@@ -45,7 +45,9 @@ HOWTO = """<div dir="rtl">
 רק מה שמתחת ל־VOICEOVER מוקרא, ה־VISUAL PROMPT קובע את התמונות של כל הפרק, ו־ON SCREEN מוצג בכרטיס הפרק.
 שורות כמו „משך:” והנחיות הפקה לא מוקראות.</p>
 <p><b>תמונות שלך:</b> לחץ <b>„הוסף תמונות שלי”</b> או גרור תמונות לתוך התסריט, במקום שבו הן צריכות להופיע.
-נוספת שורה <b>[תמונה: C:\...\photo.jpg]</b>, והסצנות שאחריה בפרק מציגות את התמונות שלך, אחת אחרי השנייה. אפשר גם תיקייה שלמה.</p>
+נוספת שורה <b>[תמונה: C:\\...\\photo.jpg]</b>, והסצנות שאחריה בפרק מציגות את התמונות שלך, אחת אחרי השנייה. אפשר גם תיקייה שלמה.</p>
+<p><b>סרטון מהתמונות שלך:</b> בצד, תחת <b>„התמונות שלי לסרט”</b>, בוחרים תמונות (או גוררים אותן לשם) ומדביקים את הטקסט.
+התמונות מוצגות לפי הסדר של שמות הקבצים (1, 2, 3…), והקריינות מתחלקת עליהן לאורך כל הסרט.</p>
 <p><b>תמיד להראות:</b> מה שכותבים בשדה הזה (למשל <b>cannabis bud</b>) נוסף לכל תמונה שהמחשב יוצר.
 המודל מצייר מראה כללי ולא מכיר זנים, מוצרים או אנשים מסוימים. בשבילם צריך תמונות שלך.</p>
 <p><b>אורך:</b> בערך 130 מילים = דקה של סרט. לסרט של 8–10 דקות צריך כ־1,100–1,300 מילים.</p>
@@ -54,6 +56,15 @@ HOWTO = """<div dir="rtl">
 <p><b>זמן בנייה:</b> במחשב בלי כרטיס מסך כל סצנה לוקחת כ־25 שניות, כך שסרט של 10 דקות נבנה בערך שעה וחצי.
 אפשר לעצור בכל רגע — בבנייה הבאה כל מה שכבר נוצר נשמר ולא נוצר מחדש.</p>
 </div>"""
+
+
+def _is_photo_line(visual: str) -> bool:
+    from ..doc.images import own_images
+
+    try:
+        return bool(own_images(visual))
+    except FileNotFoundError:
+        return True
 
 
 class _ScriptEdit(QPlainTextEdit):
@@ -227,6 +238,26 @@ class DocPage(QWidget):
         self.thumb.hide()
         pv.addWidget(self.thumb)
 
+        # photos for the whole film
+        pv.addWidget(section(tr("My photos for the film")))
+        self.photos: list[str] = []
+        self.photos_lbl = label(tr("None — the computer creates the pictures."), "Small", wrap=True)
+        pv.addWidget(self.photos_lbl)
+        prow = QHBoxLayout()
+        pick = button(tr("Choose photos…"), "image", "Ghost")
+        pick.setToolTip(tr("Choose photos (or drag them here). They are shown in order, by file name, spread "
+                           "over the narration from start to end. Scenes with their own [image: …] line keep it."))
+        pick.clicked.connect(self._pick_film_photos)
+        self.photos_clear = button(tr("Clear"), "trash", "Ghost")
+        self.photos_clear.clicked.connect(lambda: self._set_film_photos([]))
+        self.photos_clear.hide()
+        prow.addWidget(pick)
+        prow.addWidget(self.photos_clear)
+        prow.addStretch()
+        pv.addLayout(prow)
+        panel.setAcceptDrops(True)
+        panel.installEventFilter(self)
+
         pv.addWidget(section(tr("Film settings")))
         f = QFormLayout()
         f.setSpacing(10)
@@ -320,6 +351,44 @@ class DocPage(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ script helpers
+    def _pick_film_photos(self):
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for the film"), "",
+                                                tr("Images") + " (*.jpg *.jpeg *.png *.webp *.bmp)")
+        if files:
+            self._set_film_photos(self.photos + files)
+
+    def _set_film_photos(self, paths: list[str]):
+        from ..doc.images import own_images, natural_key
+
+        files = []
+        for p in paths:
+            try:
+                files += [str(f) for f in own_images(p)]
+            except FileNotFoundError:
+                pass
+        self.photos = sorted(dict.fromkeys(files), key=natural_key)
+        self.photos_clear.setVisible(bool(self.photos))
+        if self.photos:
+            self.photos_lbl.setText(tr("{n} photos, shown in order of their file names. The narration is spread "
+                                       "over them from start to end.").format(n=len(self.photos)))
+        else:
+            self.photos_lbl.setText(tr("None — the computer creates the pictures."))
+        self._estimate()
+
+    def eventFilter(self, obj, e):
+        from PySide6.QtCore import QEvent
+
+        if e.type() in (QEvent.DragEnter, QEvent.DragMove) and self.script._photos(e.mimeData()):
+            e.acceptProposedAction()
+            return True
+        if e.type() == QEvent.Drop:
+            photos = self.script._photos(e.mimeData())
+            if photos:
+                self._set_film_photos(self.photos + photos)
+                e.acceptProposedAction()
+                return True
+        return super().eventFilter(obj, e)
+
     def _add_photos(self):
         files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for these scenes"), "",
                                                 tr("Images") + " (*.jpg *.jpeg *.png *.webp *.bmp)")
@@ -359,7 +428,11 @@ class DocPage(QWidget):
             except Exception:
                 self._gpu = False
             cpu = not self._gpu
-        e = estimate(parse(text, self.title.text()), cpu=cpu)
+        sc = parse(text, self.title.text())
+        e = estimate(sc, cpu=cpu)
+        if self.photos:                       # no pictures to generate for scenes that show the user's photos
+            gen = sum(1 for x in sc.shots if x.visual and not _is_photo_line(x.visual))
+            e["build_s"] -= (len(sc.shots) - gen) * (25 if cpu else 2)
         self.est_lbl.setText(tr("{w} words · {n} scenes · film ≈ {f} · build ≈ {b}").format(
             w=e["words"], n=e["shots"], f=fmt_duration(e["film_s"]), b=fmt_duration(e["build_s"])))
 
@@ -387,7 +460,7 @@ class DocPage(QWidget):
         proj = {"title": title, "script": text, "style": self.style_cb.currentData(),
                 "resolution": self.res_cb.currentData(), "music": self.music_cb.currentData(),
                 "music_file": self.music_file, "music_volume": self.vol.value() / 100,
-                "subject": self.subject.text().strip(),
+                "subject": self.subject.text().strip(), "photos": list(self.photos),
                 "voice_speed": self.speed.value() / 100, "subtitles": self.subs.isChecked(), "seed": 11,
                 "file_name": _safe(title) if title else "film"}
         pj = self.folder / "project.json"

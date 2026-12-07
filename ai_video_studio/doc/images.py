@@ -51,6 +51,11 @@ class ImageGen:
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
+def natural_key(p) -> list:
+    """Sort photo names the way people number them: 2.jpg before 10.jpg."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(getattr(p, "name", p)))]
+
+
 def own_images(visual: str, base=None) -> list:
     """The user's own photos named in a visual: a file, a folder of photos, or several joined by ';'.
 
@@ -75,7 +80,7 @@ def own_images(visual: str, base=None) -> list:
         if not p.is_absolute() and base is not None:
             p = Path(base) / p
         if p.is_dir():
-            out += sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXT)
+            out += sorted((f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXT), key=natural_key)
         elif p.is_file() and p.suffix.lower() in IMAGE_EXT:
             out.append(p)
         else:

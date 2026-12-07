@@ -108,7 +108,7 @@ class Seg:
     title: str = ""
     subtitle: str = ""
     shot: int = -1
-    image: str = ""
+    image: str | list = ""    # one picture, or several shown one after another during the sentence
     speech: np.ndarray | None = None
     captions: list = field(default_factory=list)   # (t0, t1, text) relative to the segment
     motion: str = "in"
@@ -178,9 +178,27 @@ def run(proj: dict, folder: Path) -> Path:
         if ("__subject__" + subject) not in cache:
             cache["__subject__" + subject] = translate_he_en(subject, mt).strip().rstrip(".")
         subject = cache["__subject__" + subject] + ", "
-    own: dict[int, str] = {}
+    own: dict[int, str | list] = {}
+    # photos for the whole film: spread in order over the scenes that have no [image: …] of their own
+    film_photos = []
+    for p in proj.get("photos") or []:
+        try:
+            film_photos += own_images(p, folder)
+        except FileNotFoundError as e:
+            raise RuntimeError(f"image-file-missing: {e}")
+    free = [s for s in sc.shots if not s.visual]
+    if film_photos and free:
+        n, m = len(film_photos), len(free)
+        for i, s in enumerate(free):
+            if n <= m:
+                own[s.index] = str(film_photos[i * n // m])
+            else:
+                own[s.index] = [str(f) for f in film_photos[i * n // m:(i + 1) * n // m]]
     for s in sc.shots:
         prog.stage("prompts", s.index, len(sc.shots))
+        if s.index in own:
+            prompts[s.index] = "own"
+            continue
         src = s.visual or s.text
         try:
             files = own_images(s.visual, folder) if s.visual else []
@@ -206,7 +224,8 @@ def run(proj: dict, folder: Path) -> Path:
     for s in sc.shots:
         if s.index in own:
             images[s.index] = own[s.index]
-            emit({"event": "image", "i": s.index, "path": own[s.index], "seconds": 0, "avg": None})
+            first_img = own[s.index] if isinstance(own[s.index], str) else own[s.index][0]
+            emit({"event": "image", "i": s.index, "path": first_img, "seconds": 0, "avg": None})
             continue
         seed = int(proj.get("seed", 11)) + s.index * 7
         p = folder / "images" / f"s{s.index:04d}_{_h(prompts[s.index], seed, IMG)}.png"
@@ -331,31 +350,47 @@ def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path
     cap_cache: dict[tuple, tuple] = {}
     cards: dict[int, DnaCard] = {}
 
-    def big(sg: Seg) -> Image.Image:
-        if sg.shot not in big_cache:
-            if len(big_cache) > 3:
-                big_cache.pop(next(iter(big_cache)))
-            src = ImageOps.exif_transpose(Image.open(sg.image)).convert("RGB")
-            # cover-crop: the user's own photos can have any shape
-            big_cache[sg.shot] = ImageOps.fit(src, (int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
-        return big_cache[sg.shot]
+    motions = ["in", "right", "out", "left"]
 
-    def shot_frame(sg: Seg, u: float) -> Image.Image:
-        b = big(sg)
+    def big(path: str) -> Image.Image:
+        if path not in big_cache:
+            if len(big_cache) > 5:
+                big_cache.pop(next(iter(big_cache)))
+            src = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+            # cover-crop: the user's own photos can have any shape
+            big_cache[path] = ImageOps.fit(src, (int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
+        return big_cache[path]
+
+    def moved(path: str, motion: str, u: float, dur: float) -> Image.Image:
+        b = big(path)
         bw, bh = b.size
-        p = min(1.0, max(0.0, u / sg.dur))
+        p = min(1.0, max(0.0, u / dur))
         p = p * p * (3 - 2 * p) * 0.7 + p * 0.3      # gentle ease
-        if sg.motion in ("in", "out"):
-            z = 1.0 + 0.16 * (p if sg.motion == "in" else 1 - p)
+        if motion in ("in", "out"):
+            z = 1.0 + 0.16 * (p if motion == "in" else 1 - p)
             cw, ch = bw / z, bh / z
             x0, y0 = (bw - cw) / 2, (bh - ch) / 2
         else:
             z = 1.1
             cw, ch = bw / z, bh / z
             span = bw - cw
-            x0 = span * (p if sg.motion == "right" else 1 - p)
+            x0 = span * (p if motion == "right" else 1 - p)
             y0 = (bh - ch) / 2
-        fr = b.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+        return b.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + cw, y0 + ch))
+
+    def shot_frame(sg: Seg, u: float) -> Image.Image:
+        pics = sg.image if isinstance(sg.image, list) else [sg.image]
+        if len(pics) == 1:
+            fr = moved(pics[0], sg.motion, u, sg.dur)
+        else:                                      # several photos in one sentence, with soft cuts
+            part = sg.dur / len(pics)
+            k = min(len(pics) - 1, int(u / part))
+            mo = motions[(sg.shot + k) % len(motions)]
+            fr = moved(pics[k], mo, u - k * part, part + XFADE)
+            fade = 0.4
+            if k + 1 < len(pics) and u > (k + 1) * part - fade:
+                nx = moved(pics[k + 1], motions[(sg.shot + k + 1) % len(motions)], u - (k + 1) * part, part + XFADE)
+                fr = Image.blend(fr, nx, min(1.0, (u - ((k + 1) * part - fade)) / fade))
         for k, (c0, c1, text) in enumerate(sg.captions):
             if c0 <= u < c1:
                 key = (sg.shot, k)

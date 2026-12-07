@@ -280,3 +280,9 @@ def test_own_photos_in_script(tmp_path):
     text = f"01 – GELATO\nVISUAL PROMPT:\nPurple flower.\nVOICEOVER:\nמשפט ראשון של הקריינות כאן.\n[תמונה: {a}]\nמשפט שני של הקריינות כאן."
     shots = parse(text).shots
     assert shots[0].visual == "Purple flower." and shots[1].visual == str(a)
+
+
+def test_photo_order_is_natural():
+    from ai_video_studio.doc.images import natural_key
+
+    assert sorted(["10.jpg", "2.jpg", "1.jpg"], key=natural_key) == ["1.jpg", "2.jpg", "10.jpg"]

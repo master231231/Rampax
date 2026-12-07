@@ -65,6 +65,15 @@ HE = {
     "Added to every generated picture, so all scenes show it. Write it in English for the best result. The image model draws a general look: for a specific variety, use your own photos.":
         "נוסף לכל תמונה שהמחשב יוצר, כך שהוא יופיע בכל הסצנות. באנגלית התוצאה הכי מדויקת. מודל התמונות מצייר מראה כללי: בשביל זן או מוצר מסוים, השתמש בתמונות שלך.",
     "A photo named in the script was not found: {p}": "תמונה שמופיעה בתסריט לא נמצאה: {p}",
+    "My photos for the film": "התמונות שלי לסרט",
+    "None — the computer creates the pictures.": "לא נבחרו — המחשב יוצר את התמונות.",
+    "Choose photos…": "בחר תמונות…",
+    "Choose photos (or drag them here). They are shown in order, by file name, spread over the narration from start to end. Scenes with their own [image: …] line keep it.":
+        "בוחרים תמונות (או גוררים אותן לכאן). הן מוצגות לפי הסדר של שמות הקבצים, לאורך כל הקריינות מההתחלה עד הסוף. סצנות עם שורת [תמונה: …] משלהן נשארות עם התמונה שלהן.",
+    "Clear": "נקה",
+    "Choose photos for the film": "בחר תמונות לסרט",
+    "{n} photos, shown in order of their file names. The narration is spread over them from start to end.":
+        "{n} תמונות, לפי הסדר של שמות הקבצים. הקריינות מתחלקת עליהן מההתחלה עד הסוף.",
     "Very long description": "תיאור ארוך מאוד",
     "This model makes ONE short clip of a few seconds, without sound, narration or on-screen text. A long script (several scenes, minutes, narration, music) can't be made in one go: describe one shot in 1–3 sentences, generate each scene separately, then join the clips in a video editor such as Clipchamp.\n\nOnly the beginning of a long description is used. Generate anyway?":
         "המודל יוצר קליפ אחד קצר של כמה שניות, בלי קול, בלי קריינות ובלי כתוביות. תסריט ארוך (כמה סצנות, דקות, קריינות, מוזיקה) אי אפשר ליצור בבת אחת: מתארים שוט אחד ב־1–3 משפטים, יוצרים כל סצנה בנפרד, ואז מחברים את הקליפים בתוכנת עריכה כמו Clipchamp.\n\nמתיאור ארוך המודל משתמש רק בהתחלה. ליצור בכל זאת?",
