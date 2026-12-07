@@ -19,12 +19,17 @@ running through PyTorch on your GPU (or CPU).
 
 ## Quick start
 
+**Windows, one click:** download the ZIP, extract it, and double-click **`START.bat`**. It installs
+Python 3.12 for the current user if needed (winget, falling back to python.org), copies the app to
+`%USERPROFILE%\AIVideoStudio` (a short path, which avoids 260-character path errors while installing
+PyTorch), installs everything, adds an **AI Video Studio** desktop shortcut and opens the app.
+
 | | Windows | Linux / macOS |
 |---|---|---|
-| Install | double-click `install.bat` | `./install.sh` |
-| Launch | double-click `run.bat` | `./run.sh` |
+| Install | double-click `START.bat` (or `install.bat`) | `./install.sh` |
+| Launch | desktop shortcut, or `run.bat` | `./run.sh` |
 
-Requires Python 3.10–3.13 (from python.org on Windows/macOS). The installer:
+Linux/macOS require Python 3.10–3.13. The installer:
 
 1. Detects your hardware: OS, CPU, GPU, VRAM, RAM, disk, CUDA driver.
 2. Checks GPU compatibility and installs the matching PyTorch build (CUDA 12.8/12.6/11.8, ROCm,

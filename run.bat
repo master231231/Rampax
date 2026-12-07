@@ -1,8 +1,8 @@
 @echo off
-REM Launch AI Video Studio (Windows)
+REM Launch AI Video Studio (Windows). Installs everything first if needed.
 cd /d "%~dp0"
 if not exist ".venv\Scripts\pythonw.exe" (
-  echo First run: installing, this takes a few minutes...
-  py -3 install.py || python install.py || (pause & exit /b 1)
+  call "%~dp0START.bat"
+  exit /b
 )
 start "" ".venv\Scripts\pythonw.exe" -m ai_video_studio %*

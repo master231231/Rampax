@@ -12,6 +12,8 @@ HE = {
     "Help": "מדריך",
     "Setup": "התקנה",
     "Quit": "יציאה",
+    "Something went wrong:": "משהו השתבש:",
+    "Details were saved to:": "הפרטים נשמרו בקובץ:",
     "Settings loaded into Create.": "ההגדרות נטענו למסך יצירה.",
     "Retrying with the same settings.": "מנסה שוב עם אותן הגדרות.",
     "This entry has no saved settings to retry.": "לרשומה הזו אין הגדרות שמורות לניסיון חוזר.",

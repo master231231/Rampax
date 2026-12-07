@@ -31,10 +31,35 @@ def main() -> int:
     app.setWindowIcon(theme.icon("film", theme.C["accent"], 64))
     theme.apply(app)
 
-    from .ui.main_window import MainWindow
+    def report(exc: BaseException) -> None:
+        """pythonw has no console: write the error to a log and show it in a window."""
+        import traceback
 
-    w = MainWindow()
-    w.show()
+        text = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        try:
+            from .core.paths import studio_root
+
+            log = studio_root() / "logs" / "app_error.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(text, encoding="utf-8")
+        except Exception:
+            log = None
+        from PySide6.QtWidgets import QMessageBox
+
+        from .i18n import tr
+
+        QMessageBox.critical(None, APP_NAME, tr("Something went wrong:") + f"\n\n{exc}\n\n"
+                             + (tr("Details were saved to:") + f"\n{log}" if log else text[-1500:]))
+
+    sys.excepthook = lambda t, e, tb: report(e)
+    try:
+        from .ui.main_window import MainWindow
+
+        w = MainWindow()
+        w.show()
+    except Exception as e:  # noqa: BLE001
+        report(e)
+        return 1
     return app.exec()
 
 
