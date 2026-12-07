@@ -475,8 +475,10 @@ def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path
             if len(big_cache) > 5:
                 big_cache.pop(next(iter(big_cache)))
             src = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
-            # cover-crop: the user's own photos can have any shape
-            big_cache[path] = ImageOps.fit(src, (int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
+            # the user's own photos can have any shape: fill the frame, or show them whole (posters)
+            from .parallax import place
+
+            big_cache[path] = place(src, (int(W * 1.2), int(H * 1.2)))
         return big_cache[path]
 
     depth_maps = depth_maps or {}

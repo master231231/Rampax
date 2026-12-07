@@ -57,13 +57,47 @@ def depth_cached(model_holder: dict, model_dir: Path, image_path: str, cache_dir
     return out
 
 
+def _layout(src_size: tuple[int, int], size: tuple[int, int]):
+    """How a picture fills the frame: a close shape is cropped to fill it; a tall or square picture
+    (a poster, a phone photo) is shown whole, over a blurred copy of itself, so nothing is cut off."""
+    sw, sh = src_size
+    W, H = size
+    if abs((sw / sh) / (W / H) - 1) < 0.15:
+        return None
+    # leave the bottom free for the captions; the frame is 1.2× the screen, so the margins are generous
+    s = min(W * 0.94 / sw, H * 0.74 / sh)
+    w, h = int(sw * s), int(sh * s)
+    return ((W - w) // 2, int(H * 0.10), w, h)
+
+
+def place(img: Image.Image, size: tuple[int, int]) -> Image.Image:
+    box = _layout(img.size, size)
+    if box is None:
+        return ImageOps.fit(img, size, Image.LANCZOS)
+    bg = ImageOps.fit(img, (size[0] // 4, size[1] // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(6))
+    bg = Image.eval(bg.resize(size, Image.BILINEAR), lambda v: int(v * 0.4))
+    x, y, w, h = box
+    shadow = Image.new("L", size, 0)
+    shadow.paste(150, (x + 6, y + 10, x + w + 6, y + h + 10))
+    bg.paste((0, 0, 0), (0, 0), shadow.filter(ImageFilter.GaussianBlur(14)))
+    bg.paste(img.resize((w, h), Image.LANCZOS), (x, y))
+    return bg
+
+
 def load_depth(path: Path, size: tuple[int, int], src_size: tuple[int, int]) -> np.ndarray:
-    """The depth map cropped and scaled exactly like the picture (ImageOps.fit to `size`)."""
+    """The depth map cropped, scaled and placed exactly like the picture (see place())."""
     im = Image.open(path)
     if im.size != src_size:
         im = im.resize(src_size, Image.BILINEAR)
-    im = ImageOps.fit(im, size, Image.BILINEAR)
-    return np.asarray(im, np.float32) / 65535.0
+    box = _layout(src_size, size)
+    if box is None:
+        im = ImageOps.fit(im, size, Image.BILINEAR)
+        return np.asarray(im, np.float32) / 65535.0
+    x, y, w, h = box
+    d = np.full((size[1], size[0]), 0.0, np.float32)   # the blurred surround is far away
+    fg = np.asarray(im.resize((w, h), Image.BILINEAR), np.float32) / 65535.0
+    d[y:y + h, x:x + w] = 0.45 + 0.55 * fg               # the picture floats in front of it
+    return d
 
 
 class DepthMover:
