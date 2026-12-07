@@ -449,7 +449,9 @@ class Engine:
 
         out_dir = Path(req.output_dir) if req.output_dir else generated_dir()
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        base = f"{stamp}_{_slug(req.user_prompt or req.prompt)}_{req.seed}"
+        # Hebrew text can't make an ASCII file name; fall back to the (translated) English prompt.
+        name_src = req.user_prompt if _slug(req.user_prompt or "") != "video" else req.prompt
+        base = f"{stamp}_{_slug(name_src)}_{req.seed}"
         video = out_dir / f"{base}.mp4"
         target_fps = req.output_fps if req.output_fps and req.output_fps > spec.native_fps else None
         media.write_mp4(frames, video, fps=spec.native_fps, crf=req.crf, target_fps=target_fps,

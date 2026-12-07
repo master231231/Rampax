@@ -60,10 +60,10 @@ def fmt_duration(s: float | None) -> str:
         return "—"
     s = int(round(s))
     if s >= 3600:
-        return f"{s // 3600}h {s // 60 % 60:02d}m"
+        return tr("{h}h {m:02d}m").format(h=s // 3600, m=s // 60 % 60)
     if s >= 60:
-        return f"{s // 60}m {s % 60:02d}s"
-    return f"{s}s"
+        return tr("{m}m {s:02d}s").format(m=s // 60, s=s % 60)
+    return tr("{s}s").format(s=s)
 
 
 def badge(text: str, color: str) -> QLabel:
