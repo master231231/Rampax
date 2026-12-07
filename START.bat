@@ -86,7 +86,8 @@ if not exist ".venv\Scripts\pythonw.exe" (
     exit /b 1
   )
 ) else (
-  echo  [3/5] Already installed.
+  echo  [3/5] Already installed - updating packages if needed...
+  "%APP%\.venv\Scripts\python.exe" install.py --deps-only
 )
 
 REM ---------------------------------------------------------------- 4. shortcut

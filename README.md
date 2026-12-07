@@ -98,6 +98,13 @@ the EU, UK or South Korea). The app shows the license before every download.
   and Reuse.
 - **Models page.** Hardware report, compatibility rating for each model, license links,
   download with progress/speed/ETA and file verification, remove.
+- **Documentary maker.** Write a Hebrew narration script and get a complete film (minutes long): Hebrew
+  narration (Phonikud vowel marks + the "Shaul" VITS voice, both MIT, ONNX Runtime, faster than real time on
+  a CPU), one AI image per sentence (LCM Dreamshaper v7, MIT, ~25 s per 768×432 image on a laptop CPU) with
+  Ken Burns camera moves and crossfades, animated DNA title/chapter cards, burned-in right-to-left Hebrew
+  captions plus an `.srt` file, and a locally synthesised ambient score (or your own music) ducked under the
+  narration. `# Title` lines start chapters; `[תמונה: …]` sets the visuals of a paragraph. Builds resume where
+  they stopped. A 10-minute film takes about 1.5 hours on a CPU. Output: `Documents/AI-Video-Studio/Documentaries/`.
 - **Hebrew interface.** Full right-to-left Hebrew UI with tooltips and a built-in Help page that
   explains every screen and control. You can type prompts in Hebrew: they are translated to
   English locally with the open OPUS-MT model (Helsinki-NLP/opus-mt-tc-big-he-en, CC-BY 4.0,

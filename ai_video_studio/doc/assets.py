@@ -1,0 +1,62 @@
+"""Models used by the documentary maker, all open and run locally.
+
+- Hebrew narration: Phonikud (adds Hebrew vowel marks, MIT) + "Shaul" VITS voice (MIT).
+- Scene images: LCM Dreamshaper v7 (MIT), 4–6 steps, practical on a CPU.
+- Image prompts: the Hebrew → English translator (OPUS-MT, CC-BY 4.0) from the prompt tools.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+DOC_ASSETS = [
+    {"id": "phonikud", "name": "Phonikud (Hebrew vowel marks)", "repo_id": "Phonikud/phonikud-onnx",
+     "patterns": ["phonikud-1.0.int8.onnx"], "gb": 0.31, "license_name": "MIT",
+     "license_url": "https://huggingface.co/Phonikud/phonikud-onnx"},
+    {"id": "voice-shaul", "name": "Hebrew voice “Shaul” (VITS)", "repo_id": "Phoonnx/vits-he_il-shaul-phonikud",
+     "patterns": ["model.onnx", "config.json"], "gb": 0.06, "license_name": "MIT",
+     "license_url": "https://huggingface.co/Phoonnx/vits-he_il-shaul-phonikud"},
+    {"id": "image-lcm", "name": "LCM Dreamshaper v7 (scene images)", "repo_id": "SimianLuo/LCM_Dreamshaper_v7",
+     "patterns": ["model_index.json", "scheduler/*", "text_encoder/config.json", "text_encoder/model.safetensors",
+                  "tokenizer/*", "unet/config.json", "unet/diffusion_pytorch_model.safetensors", "vae/*",
+                  "feature_extractor/*"],
+     "gb": 4.3, "license_name": "MIT", "license_url": "https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7"},
+]
+
+TOTAL_GB = sum(a["gb"] for a in DOC_ASSETS)
+
+
+def asset_dir(asset_id: str) -> Path:
+    from ..core.paths import models_dir
+
+    return models_dir() / "doc" / asset_id
+
+
+def asset_installed(asset_id: str) -> bool:
+    return (asset_dir(asset_id) / ".aivs_complete.json").exists()
+
+
+def missing_assets() -> list[dict]:
+    from ..prompt.translate import translator_installed
+
+    out = [a for a in DOC_ASSETS if not asset_installed(a["id"])]
+    if not translator_installed():
+        from ..prompt.translate import TRANSLATOR as t
+
+        out.append({"id": "translator", "name": t["name"], "gb": t["download_gb"]})
+    return out
+
+
+def doc_ready() -> bool:
+    return not missing_assets()
+
+
+def documentaries_dir() -> Path:
+    from ..core.paths import studio_root
+
+    p = studio_root() / "Documentaries"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def font_path() -> Path:
+    return Path(__file__).resolve().parent / "fonts" / "NotoSansHebrewLatin-Bold.ttf"

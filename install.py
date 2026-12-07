@@ -63,12 +63,25 @@ def torch_index(hw) -> tuple[str | None, str]:
     return "https://download.pytorch.org/whl/cpu", "CPU only"
 
 
+def install_app_deps() -> None:
+    run([PY_BIN, "-m", "pip", "install", "-r", ROOT / "requirements.txt"])
+    # Hebrew phonemizer for the documentary narrator. Pure Python; its metadata caps the Python version
+    # below 3.13 and lists extras we don't use, so install the pinned release on its own.
+    run([PY_BIN, "-m", "pip", "install", "--no-deps", "--ignore-requires-python", "phonikud==0.4.1"])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="model id to download after installing, or 'auto' for the recommended one")
     ap.add_argument("--skip-test", action="store_true", help="don't run the test render")
     ap.add_argument("--cpu", action="store_true", help="force the CPU PyTorch build")
+    ap.add_argument("--deps-only", action="store_true",
+                    help="update the Python packages of an existing installation (used by START.bat after an update)")
     a = ap.parse_args()
+    if a.deps_only and PY_BIN.exists():
+        say("Updating packages…", "g")
+        install_app_deps()
+        return 0
 
     say("\nAI Video Studio — installer\n", "g")
     if sys.version_info < (3, 10) or sys.version_info >= (3, 14):
@@ -99,7 +112,7 @@ def main() -> int:
     if index:
         torch_cmd += ["--index-url", index]
     run(torch_cmd)
-    run([PY_BIN, "-m", "pip", "install", "-r", ROOT / "requirements.txt"])
+    install_app_deps()
     run([PY_BIN, "-c", "import torch;print('torch', torch.__version__, '| CUDA:', torch.cuda.is_available(), "
                        "'| MPS:', getattr(torch.backends,'mps',None) is not None and torch.backends.mps.is_available())"])
 

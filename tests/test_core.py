@@ -182,3 +182,31 @@ def test_has_hebrew():
 
     assert has_hebrew("שועל אדום")
     assert not has_hebrew("a red fox")
+
+
+def test_doc_script_parse():
+    from ai_video_studio.doc.script import Card, Shot, estimate, parse
+
+    sc = parse("# פרק א\nמשפט ראשון של קריינות ארוך מספיק. משפט שני ארוך מספיק גם הוא.\n[תמונה: מעבדה]\n\n"
+               "# פרק ב\nעוד פסקה עם משפט אחד ארוך.", "סרט")
+    kinds = [type(i).__name__ for i in sc.items]
+    assert kinds == ["Card", "Shot", "Shot", "Card", "Shot"]
+    shots = sc.shots
+    assert shots[0].visual == "מעבדה" and shots[1].visual == "מעבדה" and shots[2].visual == ""
+    assert "[" not in shots[1].text
+    assert [s.index for s in shots] == [0, 1, 2]
+    e = estimate(sc)
+    assert e["shots"] == 3 and e["film_s"] > 0
+
+
+def test_doc_caption_split_and_music():
+    from ai_video_studio.doc.graphics import split_caption
+    from ai_video_studio.doc.music import score
+
+    parts = split_caption("מילה " * 40)
+    assert len(parts) >= 2 and all(len(p) <= 84 for p in parts)
+    m = score(3.0, "mystery")
+    assert m.shape[1] == 2 and abs(len(m) - 3 * 44100) < 10
+    import numpy as np
+
+    assert np.isfinite(m).all() and np.abs(m).max() <= 1.0

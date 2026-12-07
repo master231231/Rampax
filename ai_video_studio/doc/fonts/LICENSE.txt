@@ -1,0 +1,6 @@
+NotoSansHebrewLatin-Bold.ttf is a merge of Noto Sans Hebrew Bold and a Latin/digits subset of
+Noto Sans Bold (Copyright 2015-2022 Google LLC, the Noto Project Authors, https://notofonts.github.io),
+made with fontTools for the captions and titles of the documentary maker.
+
+These fonts are licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org
+The modified font may be used, studied, modified and redistributed freely, but not sold by itself.

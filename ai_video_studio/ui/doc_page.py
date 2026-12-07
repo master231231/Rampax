@@ -1,0 +1,406 @@
+"""Documentary page: a Hebrew narration script → a finished film with narration, scene images,
+camera moves, DNA title cards, captions and music. Runs ai_video_studio.doc.build in a child process."""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QProcess, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea, QSlider, QVBoxLayout, QWidget)
+
+from ..core.paths import open_in_file_manager
+from ..doc.assets import TOTAL_GB, documentaries_dir, doc_ready, missing_assets
+from ..doc.images import STYLES
+from ..doc.script import estimate, parse
+from ..i18n import tr
+from .jobs import Downloader
+from .theme import C
+from .widgets import VideoPlayer, button, card, fmt_duration, label, section
+
+EXAMPLE = """# הקוד של החיים
+בכל תא בגוף שלנו מסתתרת מולקולה קטנה ומופלאה. היא נקראת די אן איי, והיא נושאת את כל ההוראות לבניית יצור חי.
+[תמונה: סליל כפול של די אן איי זוהר בחושך]
+
+בשנת 1953 פיענחו המדענים את מבנה הסליל הכפול. התגלית הזאת שינתה את פני המדע לעד.
+[תמונה: שני מדענים בשנות החמישים בוחנים דגם מתכת של סליל כפול במעבדה ישנה, צילום שחור לבן]
+
+# תורשה
+ילדים דומים להוריהם, כי הם מקבלים מהם חצי מהגנים. כך עוברות תכונות כמו צבע העיניים מדור לדור.
+[תמונה: אם ובתה הולכות בשדה ירוק בשקיעה]
+
+# העתיד
+היום, מדענים במעבדות ברחבי העולם קוראים את הקוד הזה ומשתמשים בו כדי לרפא מחלות.
+[תמונה: מדענית במעבדה מודרנית מסתכלת במיקרוסקופ, אור כחול רך]"""
+
+HOWTO = """<div dir="rtl">
+<p><b>כל משפט = סצנה אחת:</b> קריינות בעברית, תמונה קולנועית עם תנועת מצלמה, וכתובית.</p>
+<p><b># כותרת</b> בתחילת שורה יוצרת כרטיס פתיחה של פרק, עם אנימציית סליל DNA.</p>
+<p><b>[תמונה: ...]</b> בתוך פסקה קובעת מה רואים בסצנות של הפסקה. בלי זה, התמונה נוצרת לפי הטקסט של המשפט.</p>
+<p><b>אורך:</b> בערך 130 מילים = דקה של סרט. לסרט של 8–10 דקות צריך כ־1,100–1,300 מילים.</p>
+<p><b>טיפים:</b> כתוב משפטים ברורים באורך בינוני. כתוב מספרים בספרות (1953) — הקריין יקרא אותם נכון.
+שמות לועזיים כדאי לכתוב כפי שהם נשמעים בעברית (די אן איי).</p>
+<p><b>זמן בנייה:</b> במחשב בלי כרטיס מסך כל סצנה לוקחת כ־25 שניות, כך שסרט של 10 דקות נבנה בערך שעה וחצי.
+אפשר לעצור בכל רגע — בבנייה הבאה כל מה שכבר נוצר נשמר ולא נוצר מחדש.</p>
+</div>"""
+
+
+def _safe(name: str) -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip().strip(".")
+    return name[:60] or "film"
+
+
+class DocPage(QWidget):
+    toast = Signal(str, str)
+
+    def __init__(self):
+        super().__init__()
+        self.proc: QProcess | None = None
+        self.folder: Path | None = None
+        self.dl = Downloader()
+        self.dl.progress.connect(self._dl_progress)
+        self.dl.finished.connect(self._dl_done)
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(28, 22, 28, 22)
+        root.setSpacing(20)
+
+        # ------------------------------------------------------------ main column
+        main = QVBoxLayout()
+        main.setSpacing(12)
+        main.addWidget(label(tr("Documentary"), "PageTitle"))
+        main.addWidget(label(tr("Write a narration script in Hebrew. The studio turns it into a complete film: "
+                                "narration, cinematic scenes, captions and music — on this computer."), "PageSub",
+                             wrap=True))
+
+        self.setup_card = card()
+        sl = QVBoxLayout(self.setup_card)
+        sl.setContentsMargins(16, 14, 16, 14)
+        sl.addWidget(label(tr("One-time download: the documentary tools"), "CardTitle"))
+        sl.addWidget(label(tr("A Hebrew narrator voice, an image model for the scenes and the Hebrew translator "
+                              "(about {g:.1f} GB, open licenses). After this everything runs offline.").format(g=TOTAL_GB),
+                           "Muted", wrap=True))
+        r = QHBoxLayout()
+        self.dl_status = label("", "Small")
+        r.addWidget(self.dl_status, 1)
+        self.dl_btn = button(tr("Download the documentary tools"), "download", "Primary")
+        self.dl_btn.clicked.connect(self._download)
+        r.addWidget(self.dl_btn)
+        sl.addLayout(r)
+        self.dl_bar = QProgressBar()
+        self.dl_bar.setFixedHeight(6)
+        self.dl_bar.setRange(0, 1000)
+        self.dl_bar.hide()
+        sl.addWidget(self.dl_bar)
+        main.addWidget(self.setup_card)
+
+        sc = card()
+        scl = QVBoxLayout(sc)
+        scl.setContentsMargins(16, 14, 16, 14)
+        scl.setSpacing(8)
+        row = QHBoxLayout()
+        row.addWidget(label(tr("Film title"), "Muted"))
+        self.title = QLineEdit()
+        self.title.setPlaceholderText(tr("e.g. The Secrets of Genetics"))
+        row.addWidget(self.title, 1)
+        scl.addLayout(row)
+        self.script = QPlainTextEdit()
+        self.script.setPlaceholderText(tr("Write the narration here, in Hebrew…\n\n# Chapter title\nA sentence of "
+                                          "narration. Another sentence.\n[image: what to show]"))
+        self.script.textChanged.connect(lambda: self._est_timer.start(400))
+        scl.addWidget(self.script, 1)
+        bot = QHBoxLayout()
+        ex = button(tr("Example script"), "sparkles", "Ghost")
+        ex.clicked.connect(self._example)
+        how = button(tr("How to write a script"), "help", "Ghost")
+        how.clicked.connect(lambda: QMessageBox.information(self, tr("How to write a script"), HOWTO))
+        bot.addWidget(ex)
+        bot.addWidget(how)
+        bot.addStretch()
+        self.est_lbl = label("", "Small")
+        bot.addWidget(self.est_lbl)
+        scl.addLayout(bot)
+        main.addWidget(sc, 1)
+
+        # progress / result
+        self.prog_card = card()
+        pl = QVBoxLayout(self.prog_card)
+        pl.setContentsMargins(16, 12, 16, 12)
+        pl.setSpacing(8)
+        r1 = QHBoxLayout()
+        self.stage_lbl = label(tr("Ready"), "CardTitle")
+        self.msg_lbl = label("", "Muted")
+        r1.addWidget(self.stage_lbl)
+        r1.addSpacing(8)
+        r1.addWidget(self.msg_lbl, 1)
+        self.cancel_btn = button(tr("Stop"), "stop", "Danger", tr("Stop building. Finished scenes are kept for next time."))
+        self.cancel_btn.clicked.connect(self._cancel)
+        self.cancel_btn.hide()
+        self.open_btn = button(tr("Open folder"), "folder", "Ghost")
+        self.open_btn.clicked.connect(lambda: open_in_file_manager(self.folder or documentaries_dir()))
+        r1.addWidget(self.cancel_btn)
+        r1.addWidget(self.open_btn)
+        pl.addLayout(r1)
+        self.bar = QProgressBar()
+        self.bar.setFixedHeight(8)
+        self.bar.setRange(0, 1000)
+        pl.addWidget(self.bar)
+        r2 = QHBoxLayout()
+        self.step_lbl = label("", "Small")
+        self.eta_lbl = label("", "Small")
+        r2.addWidget(self.step_lbl)
+        r2.addStretch()
+        r2.addWidget(self.eta_lbl)
+        pl.addLayout(r2)
+        main.addWidget(self.prog_card)
+        root.addLayout(main, 1)
+
+        # ------------------------------------------------------------ side panel
+        panel = QWidget()
+        pv = QVBoxLayout(panel)
+        pv.setContentsMargins(0, 0, 6, 0)
+        pv.setSpacing(12)
+        self.player = VideoPlayer(tr("The film will play here"))
+        self.player.setMinimumHeight(190)
+        pv.addWidget(self.player)
+        self.thumb = QLabel()
+        self.thumb.setAlignment(Qt.AlignCenter)
+        self.thumb.setMinimumHeight(0)
+        self.thumb.hide()
+        pv.addWidget(self.thumb)
+
+        pv.addWidget(section(tr("Film settings")))
+        f = QFormLayout()
+        f.setSpacing(10)
+        self.style_cb = QComboBox()
+        for k, (name, _s) in STYLES.items():
+            self.style_cb.addItem(tr(name), k)
+        f.addRow(label(tr("Visual style"), "Muted"), self.style_cb)
+        self.res_cb = QComboBox()
+        self.res_cb.addItem("720p", "720p")
+        self.res_cb.addItem("1080p", "1080p")
+        f.addRow(label(tr("Resolution"), "Muted"), self.res_cb)
+        self.music_cb = QComboBox()
+        for k, n in [("wonder", "Wonder"), ("mystery", "Mystery"), ("epic", "Epic"), ("calm", "Calm"),
+                     ("file", "My own music file…"), ("none", "No music")]:
+            self.music_cb.addItem(tr(n), k)
+        self.music_cb.activated.connect(self._music_changed)
+        f.addRow(label(tr("Music"), "Muted"), self.music_cb)
+        self.music_file = ""
+        self.music_lbl = label("", "Small", wrap=True)
+        f.addRow("", self.music_lbl)
+        self.vol = QSlider(Qt.Horizontal)
+        self.vol.setRange(0, 100)
+        self.vol.setValue(35)
+        f.addRow(label(tr("Music volume"), "Muted"), self.vol)
+        self.speed = QSlider(Qt.Horizontal)
+        self.speed.setRange(80, 125)
+        self.speed.setValue(100)
+        self.speed.setToolTip(tr("How fast the narrator speaks"))
+        f.addRow(label(tr("Narration speed"), "Muted"), self.speed)
+        self.subs = QCheckBox(tr("Hebrew captions"))
+        self.subs.setChecked(True)
+        f.addRow("", self.subs)
+        pv.addLayout(f)
+        pv.addSpacing(6)
+        self.build_btn = button(tr("Build the film"), "sparkles", "Primary")
+        self.build_btn.setMinimumHeight(44)
+        self.build_btn.clicked.connect(self.build)
+        pv.addWidget(self.build_btn)
+        pv.addWidget(label(tr("Finished films are saved in Documents/AI-Video-Studio/Documentaries, together with "
+                              "a subtitles file (.srt) and all scene images."), "Small", wrap=True))
+        pv.addStretch()
+        scroll = QScrollArea()
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(340)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        root.addWidget(scroll)
+
+        self._est_timer = QTimer(self)
+        self._est_timer.setSingleShot(True)
+        self._est_timer.timeout.connect(self._estimate)
+        self.refresh()
+
+    # ------------------------------------------------------------------ setup
+    def refresh(self):
+        ready = doc_ready()
+        self.setup_card.setVisible(not ready)
+        self.build_btn.setEnabled(ready and self.proc is None)
+        if not ready and not self.dl.busy("doc"):
+            miss = ", ".join(tr(a["name"]) for a in missing_assets())
+            self.dl_status.setText(tr("Missing: ") + miss)
+
+    def _download(self):
+        self.dl.start("doc", ["--doc"])
+        self.dl_btn.setEnabled(False)
+        self.dl_bar.show()
+        self.dl_status.setText(tr("Connecting to huggingface.co…"))
+
+    def _dl_progress(self, _k, b, total, speed):
+        self.dl_bar.setValue(int(b / max(1, total) * 1000))
+        self.dl_status.setText(f"{b / 1e9:.2f} / {total / 1e9:.2f} GB · {speed / 1e6:.1f} MB/s")
+
+    def _dl_done(self, _k, ok, msg):
+        self.dl_btn.setEnabled(True)
+        self.dl_bar.hide()
+        if ok:
+            self.toast.emit(tr("The documentary tools are installed."), "success")
+        else:
+            self.dl_status.setText(tr("Download failed: {e}").format(e=msg[:200]))
+        self.refresh()
+
+    # ------------------------------------------------------------------ script helpers
+    def _example(self):
+        if self.script.toPlainText().strip() and QMessageBox.question(
+                self, tr("Example script"), tr("Replace the current script with the example?")) != QMessageBox.Yes:
+            return
+        self.title.setText("סודות הגנטיקה")
+        self.script.setPlainText(EXAMPLE)
+
+    def _estimate(self):
+        text = self.script.toPlainText()
+        if not text.strip():
+            self.est_lbl.setText("")
+            return
+        from ..core.hardware import detect
+
+        cpu = not getattr(self, "_gpu", None)
+        if not hasattr(self, "_gpu"):
+            try:
+                self._gpu = detect().accelerator in ("cuda", "mps")
+            except Exception:
+                self._gpu = False
+            cpu = not self._gpu
+        e = estimate(parse(text, self.title.text()), cpu=cpu)
+        self.est_lbl.setText(tr("{w} words · {n} scenes · film ≈ {f} · build ≈ {b}").format(
+            w=e["words"], n=e["shots"], f=fmt_duration(e["film_s"]), b=fmt_duration(e["build_s"])))
+
+    def _music_changed(self):
+        if self.music_cb.currentData() == "file":
+            p, _ = QFileDialog.getOpenFileName(self, tr("Choose a music file"), str(Path.home()),
+                                               tr("Audio (*.mp3 *.wav *.m4a *.aac *.ogg *.flac)"))
+            if p:
+                self.music_file = p
+                self.music_lbl.setText(Path(p).name)
+            else:
+                self.music_cb.setCurrentIndex(0)
+        else:
+            self.music_lbl.setText("")
+
+    # ------------------------------------------------------------------ build
+    def build(self):
+        text = self.script.toPlainText().strip()
+        if not text:
+            self.toast.emit(tr("Write a script first (or insert the example)."), "warning")
+            return
+        title = self.title.text().strip()
+        self.folder = documentaries_dir() / _safe(title or datetime.now().strftime("film-%Y%m%d-%H%M"))
+        self.folder.mkdir(parents=True, exist_ok=True)
+        proj = {"title": title, "script": text, "style": self.style_cb.currentData(),
+                "resolution": self.res_cb.currentData(), "music": self.music_cb.currentData(),
+                "music_file": self.music_file, "music_volume": self.vol.value() / 100,
+                "voice_speed": self.speed.value() / 100, "subtitles": self.subs.isChecked(), "seed": 11,
+                "file_name": _safe(title) if title else "film"}
+        pj = self.folder / "project.json"
+        pj.write_text(json.dumps(proj, ensure_ascii=False, indent=1), encoding="utf-8")
+        from ..core.paths import python_exe
+
+        p = QProcess(self)
+        p.setProgram(python_exe())
+        p.setArguments(["-u", "-m", "ai_video_studio.doc.build", str(pj)])
+        p.setWorkingDirectory(str(Path(__file__).resolve().parents[2]))
+        p.setProcessChannelMode(QProcess.SeparateChannels)
+        self._buf = ""
+        self._result = None
+        self._error = ""
+        p.readyReadStandardOutput.connect(self._read)
+        p.finished.connect(self._finished)
+        self.proc = p
+        p.start()
+        self.build_btn.setEnabled(False)
+        self.cancel_btn.show()
+        self.bar.setValue(0)
+        self.stage_lbl.setText(tr("Starting…"))
+        self.msg_lbl.setText("")
+        self.step_lbl.setText("")
+        self.eta_lbl.setText("")
+        self.toast.emit(tr("Building the film. You can keep using the computer."), "info")
+
+    STAGES = {"narration": "Recording the narration", "prompts": "Planning the scenes", "images": "Creating scene images",
+              "music": "Composing the music", "render": "Editing the film"}
+
+    def _read(self):
+        self._buf += bytes(self.proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            ev = e.get("event")
+            if ev == "progress":
+                if e["stage"] != "images" or e.get("i", 0) > 0:
+                    self.msg_lbl.setText("")
+                self.bar.setValue(int(e["overall"] * 1000))
+                self.stage_lbl.setText(tr(self.STAGES.get(e["stage"], e["stage"])))
+                if e["stage"] in ("images", "narration", "prompts"):
+                    self.step_lbl.setText(tr("Scene {a} of {b}").format(a=min(e["i"] + 1, e["n"]), b=e["n"]))
+                else:
+                    self.step_lbl.setText(e.get("message", ""))
+                self.eta_lbl.setText(tr("Elapsed {a}  ·  About {b} left").format(
+                    a=fmt_duration(e["elapsed"]), b=fmt_duration(e["eta"])) if e.get("eta") else
+                    fmt_duration(e["elapsed"]))
+            elif ev == "image":
+                pm = QPixmap(e["path"])
+                if not pm.isNull():
+                    self.thumb.setPixmap(pm.scaledToWidth(310, Qt.SmoothTransformation))
+                    self.thumb.show()
+            elif ev == "status":
+                self.msg_lbl.setText(tr("Loading the image model…"))
+            elif ev == "done":
+                self._result = e
+            elif ev == "error":
+                self._error = e.get("message", "")
+
+    def _finished(self, code, _status):
+        self._read()
+        self.proc = None
+        self.cancel_btn.hide()
+        self.refresh()
+        if self._result:
+            self.bar.setValue(1000)
+            self.stage_lbl.setText(tr("The film is ready"))
+            self.msg_lbl.setText(Path(self._result["video"]).name)
+            self.thumb.hide()
+            self.player.load(self._result["video"])
+            self.toast.emit(tr("The film is ready — saved in the Documentaries folder."), "success")
+        elif getattr(self, "_cancelled", False):
+            self.stage_lbl.setText(tr("Stopped"))
+            self.msg_lbl.setText(tr("Finished scenes were kept. Press Build again to continue."))
+        else:
+            self.stage_lbl.setText(tr("Failed"))
+            msg = self._error or tr("The build process stopped unexpectedly (exit code {c}).").format(c=code)
+            if "memory" in msg.lower() or code in (-1073741819, -1073741571, 137, -9):
+                msg += "\n" + tr("This usually means the computer ran out of memory. Close other programs and try again.")
+            self.msg_lbl.setText(msg[:300])
+            self.msg_lbl.setWordWrap(True)
+        self._cancelled = False
+
+    def _cancel(self):
+        if self.proc:
+            self._cancelled = True
+            self.proc.kill()
+
+    def shutdown(self):
+        if self.proc:
+            self.proc.kill()
+            self.proc.waitForFinished(3000)
+        for k in list(self.dl.procs):
+            self.dl.cancel(k)
+
+    def busy(self) -> bool:
+        return self.proc is not None

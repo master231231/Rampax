@@ -14,6 +14,7 @@ from ..library.db import Library
 from .create_page import CreatePage
 from .jobs import JobManager
 from .library_page import HistoryPage, LibraryPage
+from .doc_page import DocPage
 from .help_page import HelpPage
 from .models_page import ModelsPage, SettingsPage
 from .setup_wizard import SetupWizard
@@ -71,7 +72,8 @@ class MainWindow(QMainWindow):
         self.models = ModelsPage()
         self.settings = SettingsPage()
         self.help = HelpPage()
-        pages = [("create", "Create", self.create), ("library", "Library", self.library),
+        self.doc = DocPage()
+        pages = [("create", "Create", self.create), ("film", "Documentary", self.doc), ("library", "Library", self.library),
                  ("history", "History", self.history), ("models", "Models", self.models),
                  ("settings", "Settings", self.settings), ("help", "Help", self.help)]
         for i, (ic, name, page) in enumerate(pages):
@@ -99,7 +101,7 @@ class MainWindow(QMainWindow):
         self.toast = Toast(root)
 
         # ---------- wiring
-        for p in (self.create, self.library, self.models, self.settings):
+        for p in (self.create, self.doc, self.library, self.models, self.settings):
             p.toast.connect(self.notify)
         self.library.reuse.connect(self._reuse)
         self.history.reuse.connect(self._reuse)
@@ -125,6 +127,8 @@ class MainWindow(QMainWindow):
             self.library.refresh()
         elif w is self.history:
             self.history.refresh()
+        elif w is self.doc:
+            self.doc.refresh()
 
     def notify(self, text: str, kind: str = "info"):
         self.toast.show_message(text, kind=kind)
@@ -149,7 +153,7 @@ class MainWindow(QMainWindow):
             self.notify(tr("This entry has no saved settings to retry."), "warning")
 
     def _show_in_library(self, job_id: str):
-        self.go(1)
+        self.go(self.stack.indexOf(self.library))
         self.library.show_job(job_id)
 
     def _job_finished(self, _jid: str, _status: str):
@@ -176,5 +180,10 @@ class MainWindow(QMainWindow):
                 self, tr("Quit"), tr("{n} generation(s) in progress or queued. Quit and stop them?").format(n=len(running))) != QMessageBox.Yes:
             e.ignore()
             return
+        if self.doc.busy() and QMessageBox.question(
+                self, tr("Quit"), tr("A documentary is being built. Quit and stop it? Finished scenes are kept.")) != QMessageBox.Yes:
+            e.ignore()
+            return
+        self.doc.shutdown()
         self.jobs.shutdown()
         e.accept()

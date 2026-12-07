@@ -12,3 +12,12 @@ imageio-ffmpeg>=0.5.1
 pillow>=10.0.0
 numpy>=1.26
 psutil>=5.9
+# Documentary maker: Hebrew narration (Phonikud + VITS voice via ONNX Runtime) and right-to-left captions.
+# The "phonikud" phonemizer itself is installed by install.py (pinned, without its optional heavy extras).
+onnxruntime>=1.20
+phonikud-onnx>=1.0.6
+tokenizers>=0.20
+python-bidi>=0.4.2
+num2words>=0.5.14
+colorlog>=6.9
+regex>=2024.11.6
