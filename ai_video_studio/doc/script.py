@@ -105,20 +105,21 @@ def _parse_production(text: str, title: str) -> Script:
     sc = Script()
     chapter, mode = 0, None
     card: Card | None = None
-    visual, voice, pending = "", [], []      # pending: narration paragraphs of the current chapter
+    visual, voice, pending = "", [], []      # pending: (paragraph, its own [image: …] or "") of this chapter
+    override = ""
 
     def flush_par():
         if voice:
-            pending.append(" ".join(voice))
+            pending.append((" ".join(voice), override))
             voice.clear()
 
     def close_chapter():
         flush_par()
-        for par in pending:
+        for par, own in pending:
             par = re.sub(r"\s+", " ", par.translate({ord(q): " " for q in QUOTES})).strip()
             for s in _sentences(par):
                 if re.search(r"\w", s):
-                    sc.items.append(Shot(s, visual.strip(), chapter))
+                    sc.items.append(Shot(s, (own or visual).strip(), chapter))
         pending.clear()
 
     for line in text.replace("\r\n", "\n").split("\n"):
@@ -134,7 +135,12 @@ def _parse_production(text: str, title: str) -> Script:
             sub = title.strip() if chapter == 1 and title.strip() and title.strip().lower() != head.lower() else ""
             card = Card(head, sub)
             sc.items.append(card)
-            mode, visual = None, ""
+            mode, visual, override = None, "", ""
+            continue
+        vm = VISUAL_RE.fullmatch(st)
+        if vm:                                   # [image: …] line: for the paragraphs that follow
+            flush_par()
+            override = vm.group(1).strip()
             continue
         if SEP_RE.match(st):
             flush_par()

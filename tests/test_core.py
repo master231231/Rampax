@@ -256,3 +256,27 @@ def test_latin_words_become_hebrew_phonemes():
     assert word_phonemes("Gelato") == "dʒelˈato"
     assert word_phonemes("RS") == "ˈaʁ ˈes"
     assert word_phonemes("Zorbaz") and all(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" for c in word_phonemes("Zorbaz"))
+
+
+def test_own_photos_in_script(tmp_path):
+    from PIL import Image
+
+    from ai_video_studio.doc.images import own_images
+    from ai_video_studio.doc.script import parse
+
+    a = tmp_path / "gelato.jpg"
+    Image.new("RGB", (30, 40)).save(a)
+    (tmp_path / "set").mkdir()
+    for n in ("1.png", "2.png"):
+        Image.new("RGB", (8, 8)).save(tmp_path / "set" / n)
+    assert own_images(str(a)) == [a]
+    assert len(own_images(f"{a}; {tmp_path / 'set'}")) == 3
+    assert own_images(a.as_uri()) == [a]
+    assert own_images("Extreme macro of a purple flower, dark studio") == []
+    import pytest
+    with pytest.raises(FileNotFoundError):
+        own_images(str(tmp_path / "nope.jpg"))
+
+    text = f"01 – GELATO\nVISUAL PROMPT:\nPurple flower.\nVOICEOVER:\nמשפט ראשון של הקריינות כאן.\n[תמונה: {a}]\nמשפט שני של הקריינות כאן."
+    shots = parse(text).shots
+    assert shots[0].visual == "Purple flower." and shots[1].visual == str(a)

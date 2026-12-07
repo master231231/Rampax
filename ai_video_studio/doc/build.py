@@ -157,7 +157,7 @@ def run(proj: dict, folder: Path) -> Path:
 
     # ---------------------------------------------------------------- 2. image prompts
     from ..prompt.translate import translate_he_en
-    from .images import STYLES
+    from .images import STYLES, own_images
 
     style = STYLES.get(proj.get("style", "documentary"), STYLES["documentary"])[1]
     cache_p = folder / "prompts.json"
@@ -172,14 +172,30 @@ def run(proj: dict, folder: Path) -> Path:
     angles = ["", "Macro detail, ", "Wide establishing shot, ", "Side angle, shallow depth of field, ",
               "Top-down view, ", "Low angle, dramatic backlight, ", "Soft focus, bokeh, "]
     seen: dict[str, int] = {}
+    # "always show": a subject added to every generated picture (e.g. "cannabis bud")
+    subject = (proj.get("subject") or "").strip()
+    if subject:
+        if ("__subject__" + subject) not in cache:
+            cache["__subject__" + subject] = translate_he_en(subject, mt).strip().rstrip(".")
+        subject = cache["__subject__" + subject] + ", "
+    own: dict[int, str] = {}
     for s in sc.shots:
         prog.stage("prompts", s.index, len(sc.shots))
         src = s.visual or s.text
+        try:
+            files = own_images(s.visual, folder) if s.visual else []
+        except FileNotFoundError as e:
+            raise RuntimeError(f"image-file-missing: {e}")
+        if files:
+            n = seen[src] = seen.get(src, -1) + 1
+            own[s.index] = str(files[n % len(files)])
+            prompts[s.index] = "own: " + own[s.index]
+            continue
         if src not in cache:
             cache[src] = translate_he_en(src, mt).strip().rstrip(".")
         theme = f", {topic_en.rstrip('.')}" if topic_en and not s.visual else ""
         n = seen[src] = seen.get(src, -1) + 1 if s.visual else 0
-        prompts[s.index] = angles[n % len(angles)] + cache[src] + theme + style
+        prompts[s.index] = subject + angles[n % len(angles)] + cache[src] + theme + style
     cache_p.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     mt.clear()
 
@@ -188,6 +204,10 @@ def run(proj: dict, folder: Path) -> Path:
     images: dict[int, str] = {}
     t_img = []
     for s in sc.shots:
+        if s.index in own:
+            images[s.index] = own[s.index]
+            emit({"event": "image", "i": s.index, "path": own[s.index], "seconds": 0, "avg": None})
+            continue
         seed = int(proj.get("seed", 11)) + s.index * 7
         p = folder / "images" / f"s{s.index:04d}_{_h(prompts[s.index], seed, IMG)}.png"
         msg = prompts[s.index][:90]
@@ -296,7 +316,7 @@ def write_srt(path: Path, segs: list[Seg]) -> None:
 
 
 def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path, prog: Progress) -> None:
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     from ..core.media import ffmpeg_exe
     from .graphics import DnaCard, caption
@@ -315,8 +335,9 @@ def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path
         if sg.shot not in big_cache:
             if len(big_cache) > 3:
                 big_cache.pop(next(iter(big_cache)))
-            src = Image.open(sg.image).convert("RGB")
-            big_cache[sg.shot] = src.resize((int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
+            src = ImageOps.exif_transpose(Image.open(sg.image)).convert("RGB")
+            # cover-crop: the user's own photos can have any shape
+            big_cache[sg.shot] = ImageOps.fit(src, (int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
         return big_cache[sg.shot]
 
     def shot_frame(sg: Seg, u: float) -> Image.Image:

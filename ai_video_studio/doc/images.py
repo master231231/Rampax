@@ -2,6 +2,8 @@
 on a laptop CPU and about a second on a GPU."""
 from __future__ import annotations
 
+import re
+
 STYLES = {
     "documentary": ("Cinematic documentary",
                     ", cinematic documentary film still, natural colors, soft volumetric light, shallow depth of field, "
@@ -44,3 +46,38 @@ class ImageGen:
         with self.torch.inference_mode():
             return self.pipe(prompt, width=width, height=height, num_inference_steps=self.steps,
                              guidance_scale=7.5, generator=g).images[0]
+
+
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+def own_images(visual: str, base=None) -> list:
+    """The user's own photos named in a visual: a file, a folder of photos, or several joined by ';'.
+
+    Returns [] when the visual is a description for the image model.
+    """
+    from pathlib import Path
+    from urllib.parse import unquote, urlparse
+
+    out = []
+    for part in re.split(r"[;|\n]", visual or ""):
+        t = part.strip().strip("\"'“”")
+        if not t:
+            continue
+        if t.lower().startswith("file:"):
+            u = urlparse(t)
+            t = unquote(u.path)
+            if re.match(r"^/[A-Za-z]:", t):          # file:///C:/x.jpg → C:/x.jpg
+                t = t[1:]
+        if not (t.lower().endswith(IMAGE_EXT) or "/" in t or "\\" in t):
+            return []                                 # an ordinary description
+        p = Path(t).expanduser()
+        if not p.is_absolute() and base is not None:
+            p = Path(base) / p
+        if p.is_dir():
+            out += sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXT)
+        elif p.is_file() and p.suffix.lower() in IMAGE_EXT:
+            out.append(p)
+        else:
+            raise FileNotFoundError(t)
+    return out

@@ -44,12 +44,58 @@ HOWTO = """<div dir="rtl">
 <p><b>תסריט הפקה</b> (עם שורות <b>VISUAL PROMPT:</b>, <b>VOICEOVER:</b>, <b>ON SCREEN:</b> וכותרות כמו <b>01 – GELATO</b>) גם עובד:
 רק מה שמתחת ל־VOICEOVER מוקרא, ה־VISUAL PROMPT קובע את התמונות של כל הפרק, ו־ON SCREEN מוצג בכרטיס הפרק.
 שורות כמו „משך:” והנחיות הפקה לא מוקראות.</p>
+<p><b>תמונות שלך:</b> לחץ <b>„הוסף תמונות שלי”</b> או גרור תמונות לתוך התסריט, במקום שבו הן צריכות להופיע.
+נוספת שורה <b>[תמונה: C:\...\photo.jpg]</b>, והסצנות שאחריה בפרק מציגות את התמונות שלך, אחת אחרי השנייה. אפשר גם תיקייה שלמה.</p>
+<p><b>תמיד להראות:</b> מה שכותבים בשדה הזה (למשל <b>cannabis bud</b>) נוסף לכל תמונה שהמחשב יוצר.
+המודל מצייר מראה כללי ולא מכיר זנים, מוצרים או אנשים מסוימים. בשבילם צריך תמונות שלך.</p>
 <p><b>אורך:</b> בערך 130 מילים = דקה של סרט. לסרט של 8–10 דקות צריך כ־1,100–1,300 מילים.</p>
 <p><b>טיפים:</b> כתוב משפטים ברורים באורך בינוני. כתוב מספרים בספרות (1953) — הקריין יקרא אותם נכון.
 שמות באנגלית (Gelato, Wedding Cake) הקריין קורא בהגייה עברית משוערת. אם שם נשמע לא טוב, כתוב אותו באותיות עבריות (ג'לאטו).</p>
 <p><b>זמן בנייה:</b> במחשב בלי כרטיס מסך כל סצנה לוקחת כ־25 שניות, כך שסרט של 10 דקות נבנה בערך שעה וחצי.
 אפשר לעצור בכל רגע — בבנייה הבאה כל מה שכבר נוצר נשמר ולא נוצר מחדש.</p>
 </div>"""
+
+
+class _ScriptEdit(QPlainTextEdit):
+    """The script box. Photos dropped on it become [image: path] lines for the scenes there."""
+
+    def insert_photos(self, paths: list[str]):
+        c = self.textCursor()
+        c.movePosition(c.MoveOperation.StartOfBlock)
+        c.insertText("[תמונה: " + "; ".join(str(Path(p)) for p in paths) + "]\n")
+        self.setTextCursor(c)
+
+    def _photos(self, mime) -> list[str]:
+        from ..doc.images import IMAGE_EXT
+
+        out = []
+        for u in mime.urls() if mime.hasUrls() else []:
+            p = Path(u.toLocalFile())
+            if p.is_dir() or p.suffix.lower() in IMAGE_EXT:
+                out.append(str(p))
+        return out
+
+    def dragEnterEvent(self, e):
+        if self._photos(e.mimeData()):
+            e.acceptProposedAction()
+        else:
+            super().dragEnterEvent(e)
+
+    def dragMoveEvent(self, e):
+        if self._photos(e.mimeData()):
+            self.setTextCursor(self.cursorForPosition(e.position().toPoint()))
+            e.acceptProposedAction()
+        else:
+            super().dragMoveEvent(e)
+
+    def dropEvent(self, e):
+        photos = self._photos(e.mimeData())
+        if photos:
+            self.setTextCursor(self.cursorForPosition(e.position().toPoint()))
+            self.insert_photos(photos)
+            e.acceptProposedAction()
+        else:
+            super().dropEvent(e)
 
 
 def _safe(name: str) -> str:
@@ -111,7 +157,7 @@ class DocPage(QWidget):
         self.title.setPlaceholderText(tr("e.g. The Secrets of Genetics"))
         row.addWidget(self.title, 1)
         scl.addLayout(row)
-        self.script = QPlainTextEdit()
+        self.script = _ScriptEdit()
         self.script.setPlaceholderText(tr("Write the narration here, in Hebrew…\n\n# Chapter title\nA sentence of "
                                           "narration. Another sentence.\n[image: what to show]"))
         self.script.textChanged.connect(lambda: self._est_timer.start(400))
@@ -119,6 +165,11 @@ class DocPage(QWidget):
         bot = QHBoxLayout()
         ex = button(tr("Example script"), "sparkles", "Ghost")
         ex.clicked.connect(self._example)
+        mine = button(tr("Add my photos"), "image", "Ghost")
+        mine.setToolTip(tr("Use your own photos for the scenes here, instead of generated pictures. "
+                           "You can also drag photos into the script."))
+        mine.clicked.connect(self._add_photos)
+        bot.addWidget(mine)
         how = button(tr("How to write a script"), "help", "Ghost")
         how.clicked.connect(lambda: QMessageBox.information(self, tr("How to write a script"), HOWTO))
         bot.addWidget(ex)
@@ -183,6 +234,17 @@ class DocPage(QWidget):
         for k, (name, _s) in STYLES.items():
             self.style_cb.addItem(tr(name), k)
         f.addRow(label(tr("Visual style"), "Muted"), self.style_cb)
+        self.subject = QLineEdit()
+        self.subject.setPlaceholderText(tr("e.g. cannabis bud"))
+        self.subject.setToolTip(tr("Added to every generated picture, so all scenes show it. Write it in English for "
+                                   "the best result. The image model draws a general look: for a specific variety, "
+                                   "use your own photos."))
+        f.addRow(label(tr("Always show"), "Muted"), self.subject)
+        from PySide6.QtCore import QSettings
+
+        self._qs = QSettings("AI-Video-Studio", "documentary")
+        self.subject.setText(str(self._qs.value("subject", "") or ""))
+        self.subject.editingFinished.connect(lambda: self._qs.setValue("subject", self.subject.text().strip()))
         self.res_cb = QComboBox()
         self.res_cb.addItem("720p", "720p")
         self.res_cb.addItem("1080p", "1080p")
@@ -258,6 +320,12 @@ class DocPage(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ script helpers
+    def _add_photos(self):
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for these scenes"), "",
+                                                tr("Images") + " (*.jpg *.jpeg *.png *.webp *.bmp)")
+        if files:
+            self.script.insert_photos(files)
+
     def load_script(self, text: str):
         """Take a script pasted elsewhere (e.g. the Create page)."""
         if self.busy():
@@ -319,6 +387,7 @@ class DocPage(QWidget):
         proj = {"title": title, "script": text, "style": self.style_cb.currentData(),
                 "resolution": self.res_cb.currentData(), "music": self.music_cb.currentData(),
                 "music_file": self.music_file, "music_volume": self.vol.value() / 100,
+                "subject": self.subject.text().strip(),
                 "voice_speed": self.speed.value() / 100, "subtitles": self.subs.isChecked(), "seed": 11,
                 "file_name": _safe(title) if title else "film"}
         pj = self.folder / "project.json"
@@ -400,6 +469,8 @@ class DocPage(QWidget):
         else:
             self.stage_lbl.setText(tr("Failed"))
             msg = self._error or tr("The build process stopped unexpectedly (exit code {c}).").format(c=code)
+            if msg.startswith("image-file-missing: "):
+                msg = tr("A photo named in the script was not found: {p}").format(p=msg.split(": ", 1)[1])
             if "memory" in msg.lower() or code in (-1073741819, -1073741571, 137, -9):
                 msg += "\n" + tr("This usually means the computer ran out of memory. Close other programs and try again.")
             self.msg_lbl.setText(msg[:300])
