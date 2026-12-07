@@ -55,7 +55,10 @@ _SCRIPT_RE = re.compile(r"^\s*(#|\[\s*(תמונה|visual|image)\s*:)", re.M | re
 
 def looks_like_script(text: str) -> bool:
     """A documentary script (chapters / [image: …] lines) pasted into the clip prompt."""
-    return len(_SCRIPT_RE.findall(text)) >= 2 or (bool(_SCRIPT_RE.search(text)) and len(text) > 300)
+    from ..doc.script import is_production_script
+
+    return (len(_SCRIPT_RE.findall(text)) >= 2 or (bool(_SCRIPT_RE.search(text)) and len(text) > 300)
+            or is_production_script(text))
 
 
 class CreatePage(QWidget):

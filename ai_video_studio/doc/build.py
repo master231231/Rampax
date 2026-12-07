@@ -167,13 +167,19 @@ def run(proj: dict, folder: Path) -> Path:
     topic_en = cache.get("__topic__" + topic) or (translate_he_en(topic, mt) if topic else "")
     cache["__topic__" + topic] = topic_en
     prompts: dict[int, str] = {}
+    # one visual over several sentences: vary the framing so the shots aren't the same picture
+    # (at the front: the image model reads only the first ~75 words-pieces of a prompt)
+    angles = ["", "Macro detail, ", "Wide establishing shot, ", "Side angle, shallow depth of field, ",
+              "Top-down view, ", "Low angle, dramatic backlight, ", "Soft focus, bokeh, "]
+    seen: dict[str, int] = {}
     for s in sc.shots:
         prog.stage("prompts", s.index, len(sc.shots))
         src = s.visual or s.text
         if src not in cache:
             cache[src] = translate_he_en(src, mt).strip().rstrip(".")
         theme = f", {topic_en.rstrip('.')}" if topic_en and not s.visual else ""
-        prompts[s.index] = cache[src] + theme + style
+        n = seen[src] = seen.get(src, -1) + 1 if s.visual else 0
+        prompts[s.index] = angles[n % len(angles)] + cache[src] + theme + style
     cache_p.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     mt.clear()
 

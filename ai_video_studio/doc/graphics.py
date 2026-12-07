@@ -113,8 +113,17 @@ class DnaCard:
             px, py = rng.integers(0, W), rng.integers(0, H)
             bg[py, px] = [90, 140, 200] if rng.random() < 0.5 else [200, 170, 110]
         self.bg = Image.fromarray(bg.astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6))
-        self.tf = font(max(28, int(H * 0.085)))
-        self.sf = font(max(18, int(H * 0.04)))
+        self.tf = self._fit(title, max(28, int(H * 0.085)))
+        # on-screen text from the script (e.g. a strain's parents) gets one line per item
+        self.sub_lines = [l.strip() for l in subtitle.split(" · ") if l.strip()][:3]
+        self.sf = self._fit(max(self.sub_lines, key=len) if self.sub_lines else "", max(18, int(H * 0.04)))
+
+    def _fit(self, text: str, size: int):
+        f = font(size)
+        while text and size > 14 and text_width(text, f) > self.W * 0.9:
+            size = int(size * 0.92)
+            f = font(size)
+        return f
 
     def frame(self, t: float, dur: float) -> Image.Image:
         W, H = self.W, self.H
@@ -148,10 +157,12 @@ class DnaCard:
         a = min(1.0, max(0.0, (t - 0.4) / 0.9))
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         ld = ImageDraw.Draw(layer)
-        ty = H * 0.64
+        ty = H * (0.64 if len(self.sub_lines) < 2 else 0.60)
         draw_centered(ld, W / 2, ty, self.title, self.tf, (255, 255, 255, int(255 * a)))
-        if self.subtitle:
-            draw_centered(ld, W / 2, ty + self.tf.size * 1.35, self.subtitle, self.sf, (190, 210, 235, int(230 * a)))
+        y = ty + self.tf.size * 1.35
+        for line in self.sub_lines:
+            draw_centered(ld, W / 2, y, line, self.sf, (190, 210, 235, int(230 * a)))
+            y += self.sf.size * 1.4
         img = img.convert("RGBA")
         img.alpha_composite(layer)
         out = img.convert("RGB")

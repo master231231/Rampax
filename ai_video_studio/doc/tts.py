@@ -32,6 +32,10 @@ def _phonikud(model_path, tokenizer_path):
         pm.Tokenizer = real
 
 
+# Hebrew one-letter prefixes written before an English word with a hyphen.
+_PREFIX = {"ו": "ve", "ל": "le", "ב": "be", "מ": "mi", "ה": "ha", "ש": "ʃe", "כ": "ke"}
+
+
 class HebrewTTS:
     def __init__(self):
         import onnxruntime as ort
@@ -68,6 +72,36 @@ class HebrewTTS:
         text = text.replace("–", ",").replace("—", ",")
         return re.sub(r"\s+", " ", text).strip()
 
+    @staticmethod
+    def phonemes(voc: str, phonemize) -> str:
+        """Hebrew parts through the Hebrew phonemizer, English words through latin.py."""
+        from .latin import LATIN_RE, word_phonemes
+
+        def ph(t: str) -> str:   # keep the spaces around the piece: the phonemizer strips them
+            core = t.strip()
+            if not core:
+                return t
+            return t[:len(t) - len(t.lstrip())] + phonemize(core) + t[len(t.rstrip()):]
+
+        out, pos = [], 0
+        for m in LATIN_RE.finditer(voc):
+            heb = voc[pos:m.start()]
+            if re.search(r"[\u05d0-\u05ea0-9]", heb):
+                # a Hebrew prefix glued to the English word ("ו-Myrcene", "ל-Gelato")
+                pre = re.search(r"(?:^|\s)([\u05d0-\u05ea][\u0591-\u05c7|]*)\s*-\s*$", heb)
+                if pre:
+                    out.append(ph(heb[:pre.start(1)]))
+                    out.append(_PREFIX.get(pre.group(1)[0], ""))
+                else:
+                    out.append(ph(heb))
+            else:
+                out.append(heb)
+            out.append(word_phonemes(m.group(0)))
+            pos = m.end()
+        tail = voc[pos:]
+        out.append(ph(tail) if re.search(r"[\u05d0-\u05ea0-9]", tail) else tail)
+        return re.sub(r"\s+", " ", "".join(out)).strip()
+
     def synth(self, text: str, speed: float = 1.0) -> np.ndarray:
         import phonikud
 
@@ -75,7 +109,7 @@ class HebrewTTS:
         if not text:
             return np.zeros(int(self.sr * 0.3), np.float32)
         voc = self.dia.add_diacritics(text)
-        ph = phonikud.phonemize(voc)
+        ph = self.phonemes(voc, phonikud.phonemize)
         x = np.array([self._ids(ph)], dtype=np.int64)
         audio = self.sess.run(None, {
             "input": x, "input_lengths": np.array([x.shape[1]], dtype=np.int64),

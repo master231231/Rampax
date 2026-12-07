@@ -218,3 +218,41 @@ def test_script_pasted_into_create_is_detected():
     assert looks_like_script("# פרק\n[תמונה: a lab]\nמשפט.\n[תמונה: dna]\nעוד משפט.")
     assert looks_like_script("[visual: greenhouse at sunset]\n" + "קליפורניה. " * 40)
     assert not looks_like_script("a red fox running through fresh snow, golden hour")
+
+
+def test_production_script_format():
+    from ai_video_studio.doc.script import Card, parse
+
+    text = """CALIFORNIA GENETICS
+הנחיות כלליות להפקה:
+* קריינות גברית בעברית.
+⸻
+01 – GELATO
+משך: 45 שניות
+VISUAL PROMPT:
+Extreme macro of a purple botanical flower.
+VOICEOVER:
+“אנחנו מתחילים עם אחד השמות האייקוניים ביותר – Gelato.
+
+הזן נוצר משילוב גנטי של Sunset Sherbet ו-Thin Mint Girl Scout Cookies.”
+ON SCREEN:
+GELATO
+SUNSET SHERBET × THIN MINT GSC
+⸻
+הנחיות סופיות לעריכה
+1. צור את כל הקריינות בעברית."""
+    sc = parse(text, "קליפורניה")
+    cards = [i for i in sc.items if isinstance(i, Card)]
+    assert [c.title for c in cards] == ["GELATO"]
+    assert "SUNSET SHERBET × THIN MINT GSC" in cards[0].subtitle
+    assert len(sc.shots) == 2
+    assert all(s.visual.startswith("Extreme macro") for s in sc.shots)
+    assert not any("משך" in s.text or "הנחיות" in s.text or "“" in s.text for s in sc.shots)
+
+
+def test_latin_words_become_hebrew_phonemes():
+    from ai_video_studio.doc.latin import word_phonemes
+
+    assert word_phonemes("Gelato") == "dʒelˈato"
+    assert word_phonemes("RS") == "ˈaʁ ˈes"
+    assert word_phonemes("Zorbaz") and all(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" for c in word_phonemes("Zorbaz"))
