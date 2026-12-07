@@ -29,6 +29,11 @@ from pathlib import Path  # noqa: E402
 import numpy as np  # noqa: E402
 
 _out = sys.stdout
+try:  # Windows consoles default to a legacy code page; the GUI reads this channel as UTF-8.
+    _out.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, ValueError):
+    pass
 sys.stdout = sys.stderr
 
 SR = 44100
