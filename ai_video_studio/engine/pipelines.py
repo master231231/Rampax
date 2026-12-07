@@ -30,6 +30,7 @@ from typing import Callable
 
 from ..core import media
 from ..core.models import ModelSpec, get_model, is_installed, model_path
+from ..i18n import tr
 
 Emit = Callable[[dict], None]
 
@@ -64,6 +65,8 @@ class GenerationRequest:
     output_dir: str = ""
     user_prompt: str = ""              # the prompt as typed, before direction/enhancement
     direction: dict = field(default_factory=dict)
+    direction_pending: bool = False    # apply direction text after translating a Hebrew prompt
+    translate: bool = True
 
     @classmethod
     def from_dict(cls, d: dict) -> "GenerationRequest":
@@ -88,9 +91,9 @@ class GenerationRequest:
         if self.seed is None or self.seed < 0:
             self.seed = int.from_bytes(os.urandom(4), "little") & 0x7FFFFFFF
         if self.mode not in spec.modes:
-            raise ValueError(f"{spec.name} does not support {'image' if self.mode == 'i2v' else 'text'}-to-video.")
+            raise ValueError(tr("{m} does not support image-to-video.").format(m=spec.name) if self.mode == "i2v" else tr("{m} does not support text-to-video.").format(m=spec.name))
         if self.mode == "i2v" and not (self.image_path and Path(self.image_path).exists()):
-            raise ValueError("Image-to-video needs a reference image.")
+            raise ValueError(tr("Image-to-video needs a reference image."))
 
 
 class ControlState:
@@ -133,6 +136,7 @@ class Engine:
         self.pipe_key: tuple | None = None
         self._torch = None
         self._embed_cache: dict = {}
+        self._mt: dict = {}
 
     # ------------------------------------------------------------------ environment
     @property
@@ -225,8 +229,8 @@ class Engine:
     def _weights_path(self, spec: ModelSpec, mode: str) -> Path:
         i2v_sep = mode == "i2v" and bool(spec.i2v_repo_id)
         if not is_installed(spec.id, i2v=i2v_sep):
-            raise RuntimeError(f"{spec.name}{' (image-to-video weights)' if i2v_sep else ''} is not installed. "
-                               "Open the Models page to download it.")
+            raise RuntimeError(tr("{m} is not installed. Open the Models page to download it.").format(
+                m=spec.name + (tr(" (image-to-video weights)") if i2v_sep else "")))
         return model_path(spec.id, i2v=i2v_sep)
 
     def unload(self) -> None:
@@ -247,7 +251,7 @@ class Engine:
         # Free the resident transformer first so encoder + transformer never coexist in RAM.
         if plan["mode"] == "cpu" or plan["ram_gb"] < 24:
             self.unload()
-        self._status(req, "encoding", "Loading text encoder…")
+        self._status(req, "encoding", tr("Loading text encoder…"))
         t = self.torch
         skip = {"transformer": None, "vae": None}
         if spec.family == "wan":
@@ -266,7 +270,7 @@ class Engine:
         if plan["device"] == "cuda" and plan["gpu"]["vram_gb"] >= 14:
             te_device = "cuda"
         enc.text_encoder.to(te_device)
-        self._status(req, "encoding", f"Encoding prompt on {te_device.upper()}… (encoder loaded in {time.time() - t0:.0f}s)")
+        self._status(req, "encoding", tr("Encoding prompt on {d}… (encoder loaded in {t:.0f}s)").format(d=te_device.upper(), t=time.time() - t0))
         cfg = req.guidance > 1.0
         with t.inference_mode():
             kw = dict(prompt=req.prompt, do_classifier_free_guidance=cfg, device=te_device, dtype=plan["te_dtype"])
@@ -294,7 +298,7 @@ class Engine:
             return self.pipe
         self.unload()
         t = self.torch
-        self._status(req, "loading", f"Loading {spec.name} ({plan['precision']}, {plan['mode'].replace('_', ' ')})…")
+        self._status(req, "loading", tr("Loading {m} ({p}, {mode})…").format(m=spec.name, p=plan['precision'], mode=tr(plan['mode'].replace('_', ' '))))
         t0 = time.time()
         kwargs = {"torch_dtype": plan["dtype"]}
         if plan["staged"]:
@@ -333,7 +337,7 @@ class Engine:
             pipe.to("cpu")
         pipe.set_progress_bar_config(disable=True)
         self.pipe, self.pipe_key = pipe, key
-        self._status(req, "loading", f"Model ready in {time.time() - t0:.0f}s")
+        self._status(req, "loading", tr("Model ready in {t:.0f}s").format(t=time.time() - t0))
         return pipe
 
     # ------------------------------------------------------------------ generation
@@ -343,9 +347,27 @@ class Engine:
         img = ImageOps.exif_transpose(Image.open(req.image_path)).convert("RGB")
         return ImageOps.fit(img, (req.width, req.height), Image.LANCZOS, centering=(0.5, 0.5))
 
+    def _translate(self, req: GenerationRequest) -> None:
+        from ..prompt.enhancer import apply_direction
+        from ..prompt.translate import has_hebrew, translate_he_en, translator_installed
+
+        if req.translate and (has_hebrew(req.prompt) or has_hebrew(req.negative_prompt)):
+            if translator_installed():
+                self._status(req, "translating", tr("Translating the prompt from Hebrew to English…"))
+                req.prompt = translate_he_en(req.prompt, self._mt)
+                req.negative_prompt = translate_he_en(req.negative_prompt, self._mt)
+                self.emit({"event": "log", "job_id": req.job_id, "message": "translated: " + req.prompt})
+            else:
+                self._status(req, "translating", tr("Hebrew translator not installed: the prompt is sent in Hebrew "
+                                                    "(lower quality). Install it on the Models page."))
+        if req.direction_pending:
+            req.prompt = apply_direction(req.prompt, req.direction or {})
+            req.direction_pending = False
+
     def generate(self, req: GenerationRequest) -> dict:
         spec = get_model(req.model_id)
         req.resolve(spec)
+        self._translate(req)
         t = self.torch
         plan = self._plan(spec, req)
         path = self._weights_path(spec, req.mode)
@@ -397,7 +419,7 @@ class Engine:
 
         total = req.steps
         state = {"t0": time.time(), "paused": 0.0}
-        self._status(req, "denoising", f"Generating {req.num_frames} frames at {req.width}×{req.height}…")
+        self._status(req, "denoising", tr("Generating {n} frames at {w}×{h}…").format(n=req.num_frames, w=req.width, h=req.height))
         self.emit({"event": "progress", "job_id": req.job_id, "step": 0, "total": total, "eta": None})
 
         def on_step(_pipe, i, _t, cb_kwargs):
@@ -408,7 +430,7 @@ class Engine:
             self.emit({"event": "progress", "job_id": req.job_id, "step": done, "total": total,
                        "eta": eta, "elapsed": elapsed})
             if done >= total:
-                self._status(req, "decoding", "Decoding frames with the VAE…")
+                self._status(req, "decoding", tr("Decoding frames with the VAE…"))
             return cb_kwargs
 
         kw["callback_on_step_end"] = on_step
@@ -417,12 +439,12 @@ class Engine:
                 out = pipe(**kw)
         except t.cuda.OutOfMemoryError as e:  # type: ignore[attr-defined]
             self.unload()
-            raise RuntimeError("Out of GPU memory. Lower the resolution or duration, or set Memory mode "
-                               "to 'Sequential offload' in Settings.") from e
+            raise RuntimeError(tr("Out of GPU memory. Lower the resolution or duration, or set Memory mode "
+                                  "to 'Sequential offload' in Settings.")) from e
         frames = out.frames[0]
         self.control.checkpoint(self.emit)
 
-        self._status(req, "encoding_video", "Encoding MP4 with FFmpeg…")
+        self._status(req, "encoding_video", tr("Encoding MP4 with FFmpeg…"))
         from ..core.paths import generated_dir
 
         out_dir = Path(req.output_dir) if req.output_dir else generated_dir()

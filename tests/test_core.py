@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 os.environ["AIVS_HOME"] = tempfile.mkdtemp(prefix="aivs_test_")
+os.environ["AIVS_LANG"] = "en"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -147,3 +148,37 @@ def test_worker_protocol_offline():
     p.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
     p.stdin.flush()
     assert p.wait(timeout=20) == 0
+
+
+def test_hebrew_table_placeholders_match():
+    import re
+
+    from ai_video_studio.he import HE
+
+    for en, he in HE.items():
+        ph_en = set(re.findall(r"\{[^}]*\}", en))
+        ph_he = set(re.findall(r"\{[^}]*\}", he))
+        assert ph_he <= ph_en, en          # never reference a value the code doesn't pass
+        assert he.strip(), en
+
+
+def test_tr_switches_language():
+    from ai_video_studio import i18n
+
+    old = i18n.lang()
+    try:
+        i18n.set_lang("he")
+        assert i18n.tr("Generate Video") == "צור וידאו"
+        assert i18n.tr("unknown string stays") == "unknown string stays"
+        assert i18n.is_rtl()
+        i18n.set_lang("en")
+        assert i18n.tr("Generate Video") == "Generate Video"
+    finally:
+        i18n.set_lang(old)
+
+
+def test_has_hebrew():
+    from ai_video_studio.prompt.translate import has_hebrew
+
+    assert has_hebrew("שועל אדום")
+    assert not has_hebrew("a red fox")

@@ -10,6 +10,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
                                QPushButton, QSizePolicy, QSlider, QStackedLayout, QVBoxLayout, QWidget)
 
+from ..i18n import is_rtl, tr
 from .theme import C, icon
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)"
@@ -134,7 +135,7 @@ class ImageDropZone(QFrame):
         lay.setContentsMargins(10, 10, 10, 10)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignCenter)
-        self.hint = QLabel("Drop a reference image\nor click to browse")
+        self.hint = QLabel(tr("Drop a reference image\nor click to browse"))
         self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setObjectName("Muted")
         self.ic = QLabel()
@@ -146,21 +147,21 @@ class ImageDropZone(QFrame):
         lay.addWidget(self.preview)
         lay.addStretch()
         self.preview.hide()
-        self.clear_btn = button("", "x", "Ghost", "Remove image")
+        self.clear_btn = button("", "x", "Ghost", tr("Remove image"))
         self.clear_btn.setParent(self)
         self.clear_btn.setFixedSize(26, 26)
         self.clear_btn.hide()
         self.clear_btn.clicked.connect(self.clear)
 
     def resizeEvent(self, e):
-        self.clear_btn.move(self.width() - 32, 6)
+        self.clear_btn.move(6 if is_rtl() else self.width() - 32, 6)
         if self.path:
             self._render()
         super().resizeEvent(e)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
-            p, _ = QFileDialog.getOpenFileName(self, "Choose reference image", str(Path.home()), IMAGE_FILTER)
+            p, _ = QFileDialog.getOpenFileName(self, tr("Choose reference image"), str(Path.home()), IMAGE_FILTER)
             if p:
                 self.set_image(p)
 
@@ -215,7 +216,8 @@ class ImageDropZone(QFrame):
 class VideoPlayer(QFrame):
     """Looping preview player with play/pause, scrubber and time display."""
 
-    def __init__(self, placeholder: str = "Your video will appear here"):
+    def __init__(self, placeholder: str = ""):
+        placeholder = placeholder or tr("Your video will appear here")
         super().__init__()
         self.setObjectName("PreviewFrame")
         self.player = QMediaPlayer(self)
@@ -242,14 +244,14 @@ class VideoPlayer(QFrame):
         holder = QWidget()
         holder.setLayout(self.stack)
 
-        self.play_btn = button("", "play", "Ghost", "Play / pause (Space)")
+        self.play_btn = button("", "play", "Ghost", tr("Play / pause (Space)"))
         self.play_btn.setFixedSize(32, 32)
         self.play_btn.clicked.connect(self.toggle)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 0)
         self.slider.sliderMoved.connect(self.player.setPosition)
-        self.time = label("0:00 / 0:00", "Small")
-        self.loop_btn = button("", "loop", "Ghost", "Loop")
+        self.time = label(tr("0:00 / 0:00"), "Small")
+        self.loop_btn = button("", "loop", "Ghost", tr("Loop"))
         self.loop_btn.setCheckable(True)
         self.loop_btn.setChecked(True)
         self.loop_btn.setFixedSize(32, 32)
@@ -262,6 +264,7 @@ class VideoPlayer(QFrame):
         bar.addWidget(self.loop_btn)
         self.controls = QWidget()
         self.controls.setLayout(bar)
+        self.controls.setLayoutDirection(Qt.LeftToRight)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(1, 1, 1, 1)
@@ -311,9 +314,9 @@ class VideoPlayer(QFrame):
 class Collapsible(QWidget):
     def __init__(self, title: str, content: QWidget, expanded: bool = False):
         super().__init__()
-        self.btn = QPushButton(("▾  " if expanded else "▸  ") + title)
+        self.btn = QPushButton(("▾  " if expanded else _closed_arrow()) + title)
         self.btn.setObjectName("Ghost")
-        self.btn.setStyleSheet("text-align:left; padding:6px 2px; font-weight:600;")
+        self.btn.setStyleSheet(f"text-align:{'right' if is_rtl() else 'left'}; padding:6px 2px; font-weight:600;")
         self.btn.setCursor(Qt.PointingHandCursor)
         self.title = title
         self.content = content
@@ -328,7 +331,7 @@ class Collapsible(QWidget):
     def toggle(self):
         on = not self.content.isVisible()
         self.content.setVisible(on)
-        self.btn.setText(("▾  " if on else "▸  ") + self.title)
+        self.btn.setText(("▾  " if on else _closed_arrow()) + self.title)
 
 
 class Toast(QLabel):
@@ -352,7 +355,13 @@ class Toast(QLabel):
         self.setText(text)
         self.adjustSize()
         p = self.parentWidget()
-        self.move((p.width() - self.width()) // 2 + 110, 18)
+        self.move((p.width() - self.width()) // 2 + (-110 if is_rtl() else 110), 18)
         self.show()
         self.raise_()
         self._timer.start(ms)
+
+
+def _closed_arrow() -> str:
+    from ..i18n import is_rtl
+
+    return "◂  " if is_rtl() else "▸  "

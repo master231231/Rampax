@@ -81,11 +81,11 @@ class Library:
             """UPDATE generations SET status='done', finished=?, video_path=?, thumbnail_path=?, width=?, height=?,
                num_frames=?, fps=?, duration=?, seconds_taken=?, seed=COALESCE(?, seed), steps=COALESCE(?, steps),
                guidance=COALESCE(?, guidance), resolution=COALESCE(?, resolution), aspect=COALESCE(?, aspect),
-               request_json=COALESCE(?, request_json) WHERE id=?""",
+               request_json=COALESCE(?, request_json), prompt=COALESCE(?, prompt) WHERE id=?""",
             (datetime.now().isoformat(timespec="seconds"), result["video_path"], result.get("thumbnail_path"),
              result.get("width"), result.get("height"), result.get("num_frames"), result.get("fps"),
              result.get("duration"), result.get("seconds_taken"), r.get("seed"), r.get("steps"),
-             r.get("guidance"), r.get("resolution"), r.get("aspect"), json.dumps(r) if r else None, job_id))
+             r.get("guidance"), r.get("resolution"), r.get("aspect"), json.dumps(r) if r else None, r.get("prompt"), job_id))
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:

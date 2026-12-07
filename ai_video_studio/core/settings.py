@@ -27,6 +27,8 @@ class Settings:
     accepted_licenses: list[str] = field(default_factory=list)
     vae_tiling: bool = True
     video_crf: int = 16               # H.264 quality used when writing MP4 (lower = better)
+    language: str = "he"              # he (Hebrew, right-to-left) | en
+    translate_prompts: bool = True    # translate Hebrew prompts to English locally before generating
 
     @classmethod
     def load(cls) -> "Settings":

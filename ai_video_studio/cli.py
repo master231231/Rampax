@@ -62,7 +62,10 @@ def cmd_download(a) -> int:
     from .core.paths import python_exe
 
     args = [python_exe(), "-m", "ai_video_studio.core.downloader"]
-    args += ["--llm", a.model] if a.llm else [a.model] + (["--i2v"] if a.i2v else [])
+    if a.translator:
+        args += ["--translator"]
+    else:
+        args += ["--llm", a.model] if a.llm else [a.model] + (["--i2v"] if a.i2v else [])
     p = subprocess.Popen(args, stdout=subprocess.PIPE, text=True)
     rc = 1
     for line in p.stdout:  # type: ignore[union-attr]
@@ -193,9 +196,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hardware").set_defaults(fn=cmd_hardware)
     sub.add_parser("recommend").set_defaults(fn=cmd_recommend)
     d = sub.add_parser("download")
-    d.add_argument("model")
+    d.add_argument("model", nargs="?", default="")
     d.add_argument("--i2v", action="store_true")
     d.add_argument("--llm", action="store_true")
+    d.add_argument("--translator", action="store_true", help="download the Hebrew → English prompt translator")
     d.set_defaults(fn=cmd_download)
     g = sub.add_parser("generate")
     g.add_argument("prompt")

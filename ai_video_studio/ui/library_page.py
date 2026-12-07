@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton,
                                QStyledItemDelegate, QStyle, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from ..i18n import is_rtl, tr
 from ..core import media
 from ..core.paths import generated_dir, open_in_file_manager
 from ..library.db import Library
@@ -22,12 +23,18 @@ from .widgets import VideoPlayer, badge, button, card, fmt_duration, label, sect
 THUMB_W, THUMB_H = 260, 146
 
 
+def _start():
+    return Qt.AlignRight if is_rtl() else Qt.AlignLeft
+
+
 def _when(iso: str | None) -> str:
     if not iso:
         return "—"
     try:
         d = datetime.fromisoformat(iso)
-        return d.strftime("%b %d, %Y  %H:%M")
+        from ..i18n import is_rtl
+
+        return d.strftime("%d/%m/%Y  %H:%M") if is_rtl() else d.strftime("%b %d, %Y  %H:%M")
     except ValueError:
         return iso
 
@@ -89,14 +96,14 @@ class CardDelegate(QStyledItemDelegate):
         p.setPen(QColor(C["text"]))
         text = (row.get("user_prompt") or row.get("prompt") or "").replace("\n", " ")
         tr2 = QRect(r.x() + 10, tr.bottom() + 8, r.width() - 20, 18)
-        p.drawText(tr2, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(text, Qt.ElideRight, tr2.width()))
+        p.drawText(tr2, _start() | Qt.AlignVCenter, p.fontMetrics().elidedText(text, Qt.ElideRight, tr2.width()))
         f.setPointSizeF(8.5)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(C["muted"]))
-        meta = f"{row.get('model_name') or row.get('model_id')} · {row.get('width')}×{row.get('height')} · {_when(row.get('created'))[:6]}"
+        meta = f"{row.get('model_name') or row.get('model_id')} · {row.get('width')}×{row.get('height')} · {_when(row.get('created'))[:5] if is_rtl() else _when(row.get('created'))[:6]}"
         tr3 = QRect(r.x() + 10, tr2.bottom() + 4, r.width() - 20, 16)
-        p.drawText(tr3, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(meta, Qt.ElideRight, tr3.width()))
+        p.drawText(tr3, _start() | Qt.AlignVCenter, p.fontMetrics().elidedText(meta, Qt.ElideRight, tr3.width()))
         p.restore()
 
 
@@ -122,31 +129,31 @@ class ExportWorker(QObject):
 class ExportDialog(QDialog):
     def __init__(self, parent, row: dict):
         super().__init__(parent)
-        self.setWindowTitle("Export MP4")
+        self.setWindowTitle(tr("Export MP4"))
         self.setMinimumWidth(460)
         self.row = row
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 20, 22, 20)
         lay.setSpacing(14)
-        lay.addWidget(label("Export MP4", "CardTitle"))
-        lay.addWidget(label(f"Source: {row['width']}×{row['height']}, {row.get('fps')} fps, {row.get('duration')} s, H.264", "Muted"))
+        lay.addWidget(label(tr("Export MP4"), "CardTitle"))
+        lay.addWidget(label(tr("Source: {w}×{h}, {f} fps, {d} s, H.264").format(w=row['width'], h=row['height'], f=row.get('fps'), d=row.get('duration')), "Muted"))
         form = QFormLayout()
         form.setSpacing(10)
         self.fps = QComboBox()
-        self.fps.addItem(f"Keep ({row.get('fps')} fps)", 0)
+        self.fps.addItem(tr("Keep ({f} fps)").format(f=row.get('fps')), 0)
         for f in (24, 30, 60):
             if f > (row.get("fps") or 0):
-                self.fps.addItem(f"{f} fps (motion-interpolated)", f)
+                self.fps.addItem(tr("{f} fps (motion-interpolated)").format(f=f), f)
         self.res = QComboBox()
-        self.res.addItem(f"Keep ({row['height']}p)", 0)
+        self.res.addItem(tr("Keep ({h}p)").format(h=row['height']), 0)
         for h in (720, 1080, 1440, 2160):
             if h > (row.get("height") or 0):
-                self.res.addItem(f"Upscale to {h}p (Lanczos)", h)
-        form.addRow("Frame rate", self.fps)
-        form.addRow("Resolution", self.res)
+                self.res.addItem(tr("Upscale to {h}p (Lanczos)").format(h=h), h)
+        form.addRow(tr("Frame rate"), self.fps)
+        form.addRow(tr("Resolution"), self.res)
         lay.addLayout(form)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Choose location…")
+        bb.button(QDialogButtonBox.Ok).setText(tr("Choose location…"))
         bb.button(QDialogButtonBox.Ok).setObjectName("Primary")
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -172,17 +179,17 @@ class LibraryPage(QWidget):
         head = QHBoxLayout()
         tl = QVBoxLayout()
         tl.setSpacing(2)
-        tl.addWidget(label("Library", "PageTitle"))
+        tl.addWidget(label(tr("Library"), "PageTitle"))
         self.sub = label("", "PageSub")
         tl.addWidget(self.sub)
         head.addLayout(tl)
         head.addStretch()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search prompts, models…")
+        self.search.setPlaceholderText(tr("Search prompts, models…"))
         self.search.setFixedWidth(260)
         self.search.textChanged.connect(self.refresh)
         head.addWidget(self.search)
-        of = button("Open folder", "folder", "", "Open the Generated folder")
+        of = button(tr("Open folder"), "folder", "", tr("Open the Generated folder"))
         of.clicked.connect(lambda: open_in_file_manager(generated_dir()))
         head.addWidget(of)
         left.addLayout(head)
@@ -199,7 +206,7 @@ class LibraryPage(QWidget):
         self.grid.currentItemChanged.connect(self._select)
         self.grid.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         left.addWidget(self.grid, 1)
-        self.empty = label("No videos yet. Generated videos appear here automatically.", "Muted")
+        self.empty = label(tr("No videos yet. Generated videos appear here automatically."), "Muted")
         self.empty.setAlignment(Qt.AlignCenter)
         left.addWidget(self.empty)
         root.addLayout(left, 1)
@@ -210,10 +217,10 @@ class LibraryPage(QWidget):
         dl = QVBoxLayout(self.detail)
         dl.setContentsMargins(16, 16, 16, 16)
         dl.setSpacing(12)
-        self.player = VideoPlayer("Select a video")
+        self.player = VideoPlayer(tr("Select a video"))
         self.player.setMinimumHeight(230)
         dl.addWidget(self.player)
-        dl.addWidget(section("Prompt"))
+        dl.addWidget(section(tr("Prompt")))
         self.prompt = QPlainTextEdit()
         self.prompt.setReadOnly(True)
         self.prompt.setMaximumHeight(110)
@@ -225,10 +232,10 @@ class LibraryPage(QWidget):
         dl.addStretch()
         br = QGridLayout()
         br.setSpacing(8)
-        self.export_btn = button("Export MP4", "export", "Primary")
-        self.reuse_btn = button("Reuse settings", "reuse")
-        self.folder_btn = button("Show in folder", "folder")
-        self.delete_btn = button("Delete", "trash", "Danger")
+        self.export_btn = button(tr("Export MP4"), "export", "Primary")
+        self.reuse_btn = button(tr("Reuse settings"), "reuse")
+        self.folder_btn = button(tr("Show in folder"), "folder")
+        self.delete_btn = button(tr("Delete"), "trash", "Danger")
         br.addWidget(self.export_btn, 0, 0, 1, 2)
         br.addWidget(self.reuse_btn, 1, 0)
         br.addWidget(self.folder_btn, 1, 1)
@@ -260,7 +267,7 @@ class LibraryPage(QWidget):
                 self.grid.setCurrentItem(it)
         n = len(self.rows)
         total = sum((r.get("duration") or 0) for r in self.rows)
-        self.sub.setText(f"{n} video{'s' if n != 1 else ''} · {total:.0f} s of footage · stored in {generated_dir()}")
+        self.sub.setText(tr("{n} videos · {t:.0f} s of footage · stored in {d}").format(n=n, t=total, d=generated_dir()))
         self.empty.setVisible(n == 0)
         self.grid.setVisible(n > 0)
         if n and not self.grid.currentItem():
@@ -290,15 +297,17 @@ class LibraryPage(QWidget):
         items = [
             ("Created", _when(row.get("created"))),
             ("Model", row.get("model_name") or row.get("model_id")),
-            ("Mode", "Image → Video" if row.get("mode") == "i2v" else "Text → Video"),
+            ("Mode", tr("Image → Video") if row.get("mode") == "i2v" else tr("Text → Video")),
             ("Resolution", f"{row.get('width')}×{row.get('height')}  ({row.get('aspect')})"),
-            ("Duration", f"{row.get('duration')} s · {row.get('num_frames')} frames @ {row.get('fps')} fps"),
-            ("Seed · Steps", f"{row.get('seed')} · {row.get('steps')}  (guidance {row.get('guidance')})"),
+            ("Duration", tr("{d} s · {n} frames @ {f} fps").format(d=row.get('duration'), n=row.get('num_frames'), f=row.get('fps'))),
+            ("Seed · Steps", tr("{s} · {st}  (guidance {g})").format(s=row.get('seed'), st=row.get('steps'), g=row.get('guidance'))),
             ("Render time", fmt_duration(row.get("seconds_taken"))),
             ("File", Path(row["video_path"]).name),
         ]
+        if row.get("user_prompt") and row.get("user_prompt") != row.get("prompt"):
+            items.insert(0, ("Your text", row["user_prompt"]))
         for i, (k, v) in enumerate(items):
-            self.meta.addWidget(label(k, "Small"), i, 0)
+            self.meta.addWidget(label(tr(k), "Small"), i, 0)
             vl = label(str(v), "Value")
             vl.setTextInteractionFlags(Qt.TextSelectableByMouse)
             vl.setWordWrap(True)
@@ -319,13 +328,13 @@ class LibraryPage(QWidget):
             return
         fps, up = dlg.fps.currentData() or None, dlg.res.currentData() or None
         name = Path(row["video_path"]).stem + (f"_{up}p" if up else "") + (f"_{fps}fps" if fps else "") + ".mp4"
-        dst, _ = QFileDialog.getSaveFileName(self, "Export MP4", str(Path.home() / "Videos" / name), "MP4 video (*.mp4)")
+        dst, _ = QFileDialog.getSaveFileName(self, tr("Export MP4"), str(Path.home() / "Videos" / name), tr("MP4 video (*.mp4)"))
         if not dst:
             return
         if not dst.lower().endswith(".mp4"):
             dst += ".mp4"
         Path(dst).parent.mkdir(parents=True, exist_ok=True)
-        prog = QProgressDialog("Exporting…", None, 0, 0, self)
+        prog = QProgressDialog(tr("Exporting…"), None, 0, 0, self)
         prog.setWindowModality(Qt.WindowModal)
         prog.setMinimumDuration(300)
         th = QThread(self)
@@ -336,7 +345,7 @@ class LibraryPage(QWidget):
         def finished(ok, msg):
             prog.close()
             th.quit()
-            self.toast.emit(f"Exported to {msg}" if ok else f"Export failed: {msg[:120]}", "success" if ok else "error")
+            self.toast.emit(tr("Exported to {p}").format(p=msg) if ok else tr("Export failed: {e}").format(e=msg[:120]), "success" if ok else "error")
 
         w.done.connect(finished)
         self._threads.append((th, w))
@@ -345,14 +354,14 @@ class LibraryPage(QWidget):
     def delete(self):
         if not self.current:
             return
-        if QMessageBox.question(self, "Delete video",
-                                "Delete this video and its thumbnail from disk? This cannot be undone.") != QMessageBox.Yes:
+        if QMessageBox.question(self, tr("Delete video"),
+                                tr("Delete this video and its thumbnail from disk? This cannot be undone.")) != QMessageBox.Yes:
             return
         self.player.clear("Select a video")
         self.lib.delete(self.current["id"])
         self.current = None
         self.refresh()
-        self.toast.emit("Video deleted.", "info")
+        self.toast.emit(tr("Video deleted."), "info")
 
 
 class HistoryPage(QWidget):
@@ -371,14 +380,14 @@ class HistoryPage(QWidget):
         head = QHBoxLayout()
         tl = QVBoxLayout()
         tl.setSpacing(2)
-        tl.addWidget(label("History", "PageTitle"))
-        tl.addWidget(label("Every prompt and generation, including failed and cancelled runs.", "PageSub"))
+        tl.addWidget(label(tr("History"), "PageTitle"))
+        tl.addWidget(label(tr("Every prompt and generation, including failed and cancelled runs."), "PageSub"))
         head.addLayout(tl)
         head.addStretch()
-        self.retry_btn = button("Retry", "retry")
-        self.reuse_btn = button("Reuse prompt", "reuse")
-        self.lib_btn = button("Show in library", "library")
-        self.del_btn = button("Remove entry", "trash", "Danger")
+        self.retry_btn = button(tr("Retry"), "retry")
+        self.reuse_btn = button(tr("Reuse prompt"), "reuse")
+        self.lib_btn = button(tr("Show in library"), "library")
+        self.del_btn = button(tr("Remove entry"), "trash", "Danger")
         for b in (self.retry_btn, self.reuse_btn, self.lib_btn, self.del_btn):
             head.addWidget(b)
         root.addLayout(head)
@@ -386,7 +395,7 @@ class HistoryPage(QWidget):
         cl = QVBoxLayout(c)
         cl.setContentsMargins(6, 6, 6, 6)
         self.table = QTableWidget(0, len(self.COLS))
-        self.table.setHorizontalHeaderLabels([x.upper() for x in self.COLS])
+        self.table.setHorizontalHeaderLabels([tr(x).upper() for x in self.COLS])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -420,8 +429,8 @@ class HistoryPage(QWidget):
         colors = {"done": C["success"], "failed": C["danger"], "cancelled": C["warning"], "running": C["info"], "queued": C["muted"]}
         for i, r in enumerate(self.rows):
             out = f"{r['width']}×{r['height']} · {r.get('duration') or '—'}s" if r.get("width") else (r.get("resolution") or "—")
-            vals = [_when(r["created"]), r["status"].capitalize(), r.get("model_name") or r["model_id"],
-                    "I2V" if r["mode"] == "i2v" else "T2V", (r.get("user_prompt") or r.get("prompt") or "").replace("\n", " "),
+            vals = [_when(r["created"]), tr(r["status"].capitalize()), r.get("model_name") or r["model_id"],
+                    tr("I2V") if r["mode"] == "i2v" else tr("T2V"), (r.get("user_prompt") or r.get("prompt") or "").replace("\n", " "),
                     out, str(r.get("seed") if r.get("seed") is not None else "—"), fmt_duration(r.get("seconds_taken"))]
             for j, v in enumerate(vals):
                 it = QTableWidgetItem(v)
@@ -458,7 +467,7 @@ class HistoryPage(QWidget):
         if not r:
             return
         files = r["status"] == "done"
-        msg = "Remove this entry and delete its video file?" if files else "Remove this entry from history?"
-        if QMessageBox.question(self, "Remove", msg) == QMessageBox.Yes:
+        msg = tr("Remove this entry and delete its video file?") if files else tr("Remove this entry from history?")
+        if QMessageBox.question(self, tr("Remove"), msg) == QMessageBox.Yes:
             self.lib.delete(r["id"], delete_files=files)
             self.refresh()

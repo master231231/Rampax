@@ -267,6 +267,24 @@ def enhance(text: str, direction: dict | None = None, llm_id: str = "", holder: 
     direction = direction or {}
     if not text.strip():
         raise ValueError("Type an idea first.")
+    from .translate import has_hebrew, translate_he_en, translator_installed
+
+    original = None
+    if has_hebrew(text):
+        if not translator_installed():
+            from ..i18n import tr
+
+            raise RuntimeError(tr("Install the Hebrew → English translator on the Models page to enhance Hebrew prompts."))
+        original = text
+        text = translate_he_en(text, holder if holder is not None else {})
+    res = _enhance_en(text, direction, llm_id, holder)
+    if original:
+        res["translated_from"] = original
+        res["translation"] = text
+    return res
+
+
+def _enhance_en(text: str, direction: dict, llm_id: str, holder: dict | None) -> dict:
     if llm_id and llm_installed(llm_id):
         try:
             return llm_enhance(text, direction, llm_id, holder if holder is not None else {})

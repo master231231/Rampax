@@ -15,6 +15,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from ..i18n import tr
+
 
 @dataclass
 class GPUInfo:
@@ -82,26 +84,26 @@ class HardwareReport:
 
     def summary_lines(self) -> list[tuple[str, str]]:
         g = self.best_gpu
-        gpu = "None detected"
+        gpu = tr("None detected")
         if g:
-            gpu = f"{g.name} — {g.vram_gb:.1f} GB" + (" (unified)" if g.vendor == "apple" else " VRAM")
+            gpu = f"{g.name} — {g.vram_gb:.1f} GB" + (tr(" (unified)") if g.vendor == "apple" else " VRAM")
             if not g.usable:
-                gpu += "  [not usable by installed PyTorch]"
+                gpu += "  " + tr("[not usable by installed PyTorch]")
         accel = {
             "cuda": f"NVIDIA CUDA {self.torch_cuda}".strip(),
             "rocm": "AMD ROCm",
             "mps": "Apple Metal (MPS)",
-            "cpu": "CPU only",
+            "cpu": tr("CPU only"),
         }[self.accelerator]
         return [
             ("Operating system", f"{self.os_name} {self.os_version} ({self.arch})"),
-            ("CPU", f"{self.cpu_name} — {self.cpu_cores} cores / {self.cpu_threads} threads"
+            ("CPU", f"{self.cpu_name} — " + tr("{c} cores / {t} threads").format(c=self.cpu_cores, t=self.cpu_threads)
                     + (" — BF16/AMX" if self.cpu_bf16 else "")),
-            ("System RAM", f"{self.ram_gb:.1f} GB ({self.ram_available_gb:.1f} GB free)"),
+            ("System RAM", tr("{a:.1f} GB ({b:.1f} GB free)").format(a=self.ram_gb, b=self.ram_available_gb)),
             ("GPU", gpu),
             ("Acceleration", accel),
-            ("PyTorch", self.torch_version or "not installed"),
-            ("Free disk", f"{self.disk_free_gb:.0f} GB at {self.disk_path}"),
+            ("PyTorch", self.torch_version or tr("not installed")),
+            ("Free disk", tr("{g:.0f} GB at {p}").format(g=self.disk_free_gb, p=self.disk_path)),
         ]
 
 
@@ -288,17 +290,17 @@ def detect(disk_path: str | os.PathLike | None = None) -> HardwareReport:
                     g.usable = True
         else:
             if any(g.vendor == "nvidia" for g in gpus):
-                report.notes.append(
+                report.notes.append(tr(
                     "An NVIDIA GPU is present but the installed PyTorch cannot use it "
-                    "(CPU-only build or driver too old). Re-run the installer to get the CUDA build.")
+                    "(CPU-only build or driver too old). Re-run the installer to get the CUDA build."))
     except Exception:
-        report.notes.append("PyTorch is not installed yet.")
+        report.notes.append(tr("PyTorch is not installed yet."))
         for g in gpus:
             g.usable = g.backend in ("cuda", "rocm", "mps")
 
     report.gpus = gpus
     if report.ram_gb and report.ram_gb < 16:
-        report.notes.append("Less than 16 GB of system RAM: large text encoders will be loaded in stages.")
+        report.notes.append(tr("Less than 16 GB of system RAM: large text encoders will be loaded in stages."))
     return report
 
 

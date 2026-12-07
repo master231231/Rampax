@@ -101,12 +101,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("model_id", nargs="?")
     ap.add_argument("--i2v", action="store_true", help="download the separate image-to-video checkpoint")
     ap.add_argument("--llm", help="download a prompt-assistant language model")
+    ap.add_argument("--translator", action="store_true", help="download the Hebrew → English prompt translator")
     a = ap.parse_args(argv)
     try:
         from .models import get_llm, get_model, mark_installed, model_path
         from .paths import models_dir
 
-        if a.llm:
+        if a.translator:
+            from ..prompt.translate import TRANSLATOR as t, translator_dir
+
+            target = translator_dir()
+            res = download(t["repo_id"], target, list(t["allow_patterns"]), t["name"], t["license_name"], t["license_url"])
+            (target / ".aivs_complete.json").write_text(json.dumps(res, indent=2))
+        elif a.llm:
             llm = get_llm(a.llm)
             if not llm:
                 raise ValueError(f"unknown LLM {a.llm}")

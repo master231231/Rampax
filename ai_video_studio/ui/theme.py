@@ -25,20 +25,25 @@ C = {
     "info": "#4FA3FF",
 }
 
+FONT_STACK_HE = ["Rubik", "Heebo", "Assistant", "Segoe UI Variable", "Segoe UI", "SF Pro Display", "Arial Hebrew",
+                 "Noto Sans Hebrew", "Arial", "DejaVu Sans"]
 FONT_STACK = ["Inter", "Inter Variable", "SF Pro Display", "Segoe UI Variable", "Segoe UI", "Helvetica Neue",
               "Cantarell", "Noto Sans", "DejaVu Sans"]
 
 
 def pick_font() -> str:
+    from ..i18n import is_rtl
+
     fams = set(QFontDatabase.families())
-    for f in FONT_STACK:
+    for f in (FONT_STACK_HE if is_rtl() else FONT_STACK):
         if f in fams:
             return f
     return QFont().defaultFamily()
 
 
-def stylesheet(font: str, arrow: str = "") -> str:
+def stylesheet(font: str, arrow: str = "", rtl: bool = False) -> str:
     c = C
+    start, end = ("right", "left") if rtl else ("left", "right")
     return f"""
 * {{ font-family: "{font}"; color: {c['text']}; outline: none; }}
 QWidget {{ background: transparent; font-size: 13px; }}
@@ -50,11 +55,11 @@ QToolTip {{ background: {c['surface3']}; color: {c['text']}; border: 1px solid {
 #Sidebar {{ background: {c['bg2']}; border-right: 1px solid {c['border']}; }}
 #Brand {{ font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }}
 #BrandSub {{ color: {c['muted']}; font-size: 11px; }}
-QPushButton#NavButton {{ text-align: left; padding: 10px 14px; border-radius: 10px; border: none;
+QPushButton#NavButton {{ text-align: {start}; padding: 10px 14px; border-radius: 10px; border: none;
     color: {c['text2']}; font-size: 13px; font-weight: 500; background: transparent; }}
 QPushButton#NavButton:hover {{ background: {c['surface']}; color: {c['text']}; }}
 QPushButton#NavButton:checked {{ background: {c['surface2']}; color: {c['text']};
-    border-left: 3px solid {c['accent']}; padding-left: 11px; }}
+    border-{start}: 3px solid {c['accent']}; padding-{start}: 11px; }}
 #PrivacyChip {{ background: rgba(56,217,150,0.08); border: 1px solid rgba(56,217,150,0.25);
     border-radius: 10px; padding: 8px 10px; color: {c['success']}; font-size: 11px; }}
 
@@ -83,8 +88,8 @@ QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleS
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {c['muted']}; }}
 QPlainTextEdit#PromptEdit {{ font-size: 15px; line-height: 150%; padding: 14px 16px; border-radius: 14px;
     background: {c['bg2']}; }}
-QComboBox::drop-down {{ border: none; width: 26px; }}
-QComboBox::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; margin-right: 10px; }}
+QComboBox::drop-down {{ border: none; width: 26px; subcontrol-position: center {end}; }}
+QComboBox::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; margin-{end}: 10px; }}
 QComboBox QAbstractItemView {{ background: {c['surface2']}; border: 1px solid {c['border2']};
     border-radius: 8px; padding: 4px; selection-background-color: {c['surface3']}; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
@@ -182,12 +187,16 @@ def apply(app) -> str:
     pal.setColor(QPalette.ToolTipBase, QColor(C["surface3"]))
     pal.setColor(QPalette.ToolTipText, QColor(C["text"]))
     app.setPalette(pal)
-    app.setStyleSheet(stylesheet(font, _arrow_file()))
+    from ..i18n import is_rtl
+
+    app.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+    app.setStyleSheet(stylesheet(font, _arrow_file(), is_rtl()))
     return font
 
 
 # ------------------------------------------------------------------------- icons (Lucide-style, MIT)
 _ICONS = {
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
     "create": '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>',
     "library": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     "history": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',

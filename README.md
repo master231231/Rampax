@@ -10,6 +10,10 @@ running through PyTorch on your GPU (or CPU).
 - The network is used only when you click **Download** for a model. Inference runs with Hugging
   Face offline mode forced on, so the app works without internet once a model is installed.
 - Videos, prompts and history are stored locally in `Documents/AI-Video-Studio/`.
+- The interface is in **Hebrew (right-to-left) by default**, with English available in Settings.
+  Hebrew prompts are translated to English on your computer before generation.
+
+> **מדריך מלא בעברית:** [docs/GUIDE_HE.md](docs/GUIDE_HE.md). The same guide is in the app under **מדריך** (Help).
 
 ---
 
@@ -89,7 +93,13 @@ the EU, UK or South Korea). The app shows the license before every download.
   and Reuse.
 - **Models page.** Hardware report, compatibility rating for each model, license links,
   download with progress/speed/ETA and file verification, remove.
-- **Settings.** Output and model folders, memory mode (auto / full GPU / model offload /
+- **Hebrew interface.** Full right-to-left Hebrew UI with tooltips and a built-in Help page that
+  explains every screen and control. You can type prompts in Hebrew: they are translated to
+  English locally with the open OPUS-MT model (Helsinki-NLP/opus-mt-tc-big-he-en, CC-BY 4.0,
+  ~0.5 GB, under a second on CPU), because the video models follow English prompts best. The
+  Library shows both your original text and the final prompt. Switch to English under
+  Settings → Language.
+- **Settings.** Language, Hebrew prompt translation, output and model folders, memory mode (auto / full GPU / model offload /
   sequential offload / CPU), precision, keep-model-loaded, VAE tiling, MP4 quality, default
   negative prompt.
 
@@ -154,6 +164,8 @@ Documents/AI-Video-Studio/
 python -m ai_video_studio cli hardware
 python -m ai_video_studio cli recommend
 python -m ai_video_studio cli download wan21-t2v-1.3b [--i2v]
+python -m ai_video_studio cli download --translator      # Hebrew → English prompt translator
+python -m ai_video_studio cli generate "שועל אדום הולך בשלג עם עלות השחר" --resolution draft
 python -m ai_video_studio cli generate "a red fox in fresh snow at dawn" --enhance --seconds 3
 python -m ai_video_studio cli generate "slow orbit around the product" --image product.jpg
 python -m ai_video_studio cli verify wan21-t2v-1.3b

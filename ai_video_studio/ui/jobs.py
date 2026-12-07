@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from ..core.models import get_model
+from ..i18n import tr
 from ..core.settings import Settings
 from ..engine.client import EngineProcess
 from ..library.db import Library
@@ -110,7 +111,7 @@ class JobManager(QObject):
         try:
             self.engine.send(msg)
         except Exception as e:  # pragma: no cover
-            self._finish(nxt, "failed", f"Could not start the engine: {e}")
+            self._finish(nxt, "failed", tr("Could not start the engine: {e}").format(e=e))
 
     def pause(self) -> None:
         if self.current:
@@ -168,9 +169,8 @@ class JobManager(QObject):
                     if j.message == "Cancelling…":
                         self._finish(j, "cancelled")
                     else:
-                        self._finish(j, "failed", "The engine process stopped unexpectedly "
-                                     f"(exit code {e.get('code')}). This is usually running out of memory; "
-                                     "try a lower resolution or duration. Details: logs/engine.log")
+                        self._finish(j, "failed", tr("The engine process stopped unexpectedly (exit code {c}). This is usually running out of memory; "
+                                        "try a lower resolution or duration. Details: logs/engine.log").format(c=e.get('code')))
             self.engineState.emit("idle")
             return
         if not job:
@@ -195,7 +195,9 @@ class JobManager(QObject):
             job.result = e["result"]
             self.lib.complete(job.id, e["result"], e.get("request"))
             job.req.update({k: v for k, v in (e.get("request") or {}).items() if k in ("seed", "width", "height", "num_frames")})
-            job.message = f"Finished in {e['result']['seconds_taken']:.0f}s"
+            from .widgets import fmt_duration
+
+            job.message = tr("Finished in {t}").format(t=fmt_duration(e['result']['seconds_taken']))
             self._finish(job, "done")
             return
         elif ev == "cancelled":

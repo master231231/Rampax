@@ -5,6 +5,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from ..i18n import tr
 from .. import APP_NAME, __version__
 from ..core.models import MODELS, installed_modes
 from ..core.paths import generated_dir
@@ -13,6 +14,7 @@ from ..library.db import Library
 from .create_page import CreatePage
 from .jobs import JobManager
 from .library_page import HistoryPage, LibraryPage
+from .help_page import HelpPage
 from .models_page import ModelsPage, SettingsPage
 from .setup_wizard import SetupWizard
 from .theme import C, icon
@@ -54,8 +56,8 @@ class MainWindow(QMainWindow):
         brand.addWidget(logo)
         bt = QVBoxLayout()
         bt.setSpacing(0)
-        bt.addWidget(label("AI Video Studio", "Brand"))
-        bt.addWidget(label(f"Local · v{__version__}", "BrandSub"))
+        bt.addWidget(label(tr("AI Video Studio"), "Brand"))
+        bt.addWidget(label(tr("Local · v{v}").format(v=__version__), "BrandSub"))
         brand.addLayout(bt)
         brand.addStretch()
         sl.addLayout(brand)
@@ -68,11 +70,12 @@ class MainWindow(QMainWindow):
         self.history = HistoryPage(self.lib)
         self.models = ModelsPage()
         self.settings = SettingsPage()
+        self.help = HelpPage()
         pages = [("create", "Create", self.create), ("library", "Library", self.library),
                  ("history", "History", self.history), ("models", "Models", self.models),
-                 ("settings", "Settings", self.settings)]
+                 ("settings", "Settings", self.settings), ("help", "Help", self.help)]
         for i, (ic, name, page) in enumerate(pages):
-            b = QPushButton("   " + name)
+            b = QPushButton("   " + tr(name))
             b.setObjectName("NavButton")
             b.setIcon(icon(ic, C["text2"], 18))
             b.setIconSize(QSize(18, 18))
@@ -85,10 +88,10 @@ class MainWindow(QMainWindow):
         self.nav.idClicked.connect(self.go)
         sl.addStretch()
 
-        self.engine_lbl = label("Engine idle", "Small")
+        self.engine_lbl = label(tr("Engine idle"), "Small")
         sl.addWidget(self.engine_lbl)
         sl.addSpacing(8)
-        priv = label("●  100% local · offline inference\nNo cloud, no accounts, no ports", "")
+        priv = label(tr("●  100% local · offline inference\nNo cloud, no accounts, no ports"), "")
         priv.setObjectName("PrivacyChip")
         sl.addWidget(priv)
         h.addWidget(side)
@@ -135,15 +138,15 @@ class MainWindow(QMainWindow):
     def _reuse(self, req: dict):
         self.create.load_request(req)
         self.go(0)
-        self.notify("Settings loaded into Create.", "info")
+        self.notify(tr("Settings loaded into Create."), "info")
 
     def _retry(self, job_id: str):
         jid = self.jobs.retry(job_id)
         if jid:
             self.go(0)
-            self.notify("Retrying with the same settings.", "info")
+            self.notify(tr("Retrying with the same settings."), "info")
         else:
-            self.notify("This entry has no saved settings to retry.", "warning")
+            self.notify(tr("This entry has no saved settings to retry."), "warning")
 
     def _show_in_library(self, job_id: str):
         self.go(1)
@@ -157,12 +160,12 @@ class MainWindow(QMainWindow):
             self.history.refresh()
 
     def _engine_state(self, st: str):
-        self.engine_lbl.setText({"idle": "Engine idle", "busy": "Engine working…"}.get(st, st))
+        self.engine_lbl.setText(tr({"idle": "Engine idle", "busy": "Engine working…"}.get(st, st)))
 
     def _job_progress(self, jid: str):
         j = self.jobs.jobs.get(jid)
         if j and j.status in ("running", "paused") and j.total and j.step:
-            self.engine_lbl.setText(f"{'Paused' if j.status == 'paused' else 'Rendering'} · {int(j.step / j.total * 100)}%")
+            self.engine_lbl.setText(f"{tr('Paused') if j.status == 'paused' else tr('Rendering')} · {int(j.step / j.total * 100)}%")
             self.setWindowTitle(f"{int(j.step / j.total * 100)}% — {APP_NAME}")
         elif j and j.status in ("done", "failed", "cancelled"):
             self.setWindowTitle(APP_NAME)
@@ -170,7 +173,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         running = [j for j in self.jobs.jobs.values() if j.status in ("running", "paused", "queued")]
         if running and QMessageBox.question(
-                self, "Quit", f"{len(running)} generation(s) in progress or queued. Quit and stop them?") != QMessageBox.Yes:
+                self, tr("Quit"), tr("{n} generation(s) in progress or queued. Quit and stop them?").format(n=len(running))) != QMessageBox.Yes:
             e.ignore()
             return
         self.jobs.shutdown()

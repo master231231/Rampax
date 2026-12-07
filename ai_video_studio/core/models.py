@@ -10,6 +10,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import tr
 from .hardware import HardwareReport
 
 ASPECTS = ["16:9", "9:16", "1:1", "3:2"]
@@ -266,56 +267,51 @@ def assess(spec: ModelSpec, hw: HardwareReport) -> Compatibility:
     if accel in ("cuda", "rocm"):
         if vram >= spec.rec_vram_gb:
             level, mode = "good", "gpu"
-            reasons.append(f"{vram:.0f} GB VRAM ≥ {spec.rec_vram_gb:.0f} GB recommended: runs fully on GPU.")
+            reasons.append(tr("{v:.0f} GB VRAM ≥ {r:.0f} GB recommended: runs fully on GPU.").format(v=vram, r=spec.rec_vram_gb))
         elif vram >= spec.min_vram_gb:
             level, mode = "good", "model_offload"
-            reasons.append(f"{vram:.0f} GB VRAM: runs with model CPU offload (slightly slower).")
+            reasons.append(tr("{v:.0f} GB VRAM: runs with model CPU offload (slightly slower).").format(v=vram))
             if ram < spec.min_ram_gb:
-                reasons.append(f"System RAM {ram:.0f} GB is below {spec.min_ram_gb:.0f} GB; "
-                               "text encoding will be staged.")
+                reasons.append(tr("System RAM {a:.0f} GB is below {b:.0f} GB; text encoding will be staged.").format(a=ram, b=spec.min_ram_gb))
         elif vram >= spec.min_vram_gb * 0.6:
             level, mode = "limited", "sequential_offload"
-            reasons.append(f"{vram:.0f} GB VRAM is below the {spec.min_vram_gb:.0f} GB minimum; "
-                           "sequential offload works but is much slower.")
+            reasons.append(tr("{v:.0f} GB VRAM is below the {m:.0f} GB minimum; sequential offload works but is much slower.").format(v=vram, m=spec.min_vram_gb))
             lower = list(spec.resolutions)[0]
             res = lower
         elif spec.cpu_feasible and ram >= spec.min_ram_gb:
             level, mode = "slow", "cpu"
             res = list(spec.resolutions)[0]
-            reasons.append(f"The GPU's {vram:.0f} GB VRAM is too small for this model, so it runs on the CPU "
-                           "instead (slow: minutes per short draft clip).")
+            reasons.append(tr("The GPU's {v:.0f} GB VRAM is too small for this model, so it runs on the CPU instead (slow: minutes per short draft clip).").format(v=vram))
         else:
             return Compatibility(spec, "incompatible", "cpu",
-                                 [f"Needs at least {spec.min_vram_gb:.0f} GB VRAM; this GPU has {vram:.0f} GB."], res)
+                                 [tr("Needs at least {m:.0f} GB VRAM; this GPU has {v:.0f} GB.").format(m=spec.min_vram_gb, v=vram)], res)
     elif accel == "mps":
         mem = vram  # unified memory available to Metal
         if mem >= spec.rec_vram_gb + 8:
             level, mode = "good", "gpu"
-            reasons.append(f"Apple Silicon with ~{mem:.0f} GB GPU-addressable memory.")
+            reasons.append(tr("Apple Silicon with ~{m:.0f} GB GPU-addressable memory.").format(m=mem))
         elif mem >= spec.min_vram_gb and spec.cpu_feasible:
             level, mode = "limited", "gpu"
-            reasons.append("Fits in unified memory at reduced resolution; expect long render times.")
+            reasons.append(tr("Fits in unified memory at reduced resolution; expect long render times."))
             res = list(spec.resolutions)[0]
         else:
             return Compatibility(spec, "incompatible", "cpu",
-                                 [f"Not enough unified memory ({mem:.0f} GB usable) for this model."], res)
+                                 [tr("Not enough unified memory ({m:.0f} GB usable) for this model.").format(m=mem)], res)
     else:
         if not spec.cpu_feasible:
             return Compatibility(spec, "incompatible", "cpu",
-                                 ["No supported GPU detected and this model is too large for CPU inference."], res)
+                                 [tr("No supported GPU detected and this model is too large for CPU inference.")], res)
         if ram < spec.min_ram_gb:
             return Compatibility(spec, "incompatible", "cpu",
-                                 [f"CPU inference needs at least {spec.min_ram_gb:.0f} GB RAM; {ram:.0f} GB present."], res)
+                                 [tr("CPU inference needs at least {m:.0f} GB RAM; {r:.0f} GB present.").format(m=spec.min_ram_gb, r=ram)], res)
         level, mode = "slow", "cpu"
         res = list(spec.resolutions)[0]
-        reasons.append("No usable GPU: runs on CPU. A short draft clip takes many minutes; "
-                       "480p clips can take hours.")
+        reasons.append(tr("No usable GPU: runs on CPU. A short draft clip takes many minutes; 480p clips can take hours."))
         if hw.cpu_bf16:
-            reasons.append("CPU supports BF16/AMX, which roughly doubles CPU throughput.")
+            reasons.append(tr("CPU supports BF16/AMX, which roughly doubles CPU throughput."))
 
     if not is_installed(spec.id) and hw.disk_free_gb and hw.disk_free_gb < spec.download_gb + 5:
-        reasons.append(f"Hardware fits, but the download needs ~{spec.download_gb:.0f} GB of disk and only "
-                       f"{hw.disk_free_gb:.0f} GB is free.")
+        reasons.append(tr("Hardware fits, but the download needs ~{d:.0f} GB of disk and only {f:.0f} GB is free.").format(d=spec.download_gb, f=hw.disk_free_gb))
         return Compatibility(spec, "incompatible", mode, reasons, res)
     level_score = {"good": 3, "limited": 1.5, "slow": 1}[level]
     score = level_score * 10 + spec.quality * 2 + spec.speed
@@ -339,10 +335,8 @@ def recommend(hw: HardwareReport) -> tuple[Compatibility, list[Compatibility]]:
 def _why(c: Compatibility, hw: HardwareReport) -> str:
     m = c.model
     if hw.accelerator == "cpu":
-        return (f"{m.name} is the highest-quality open video model small enough to run on this "
-                "computer without a GPU.")
-    return (f"{m.name} gives the best balance of visual quality, realistic motion and speed that "
-            f"fits in {hw.vram_gb:.0f} GB of GPU memory.")
+        return tr("{m} is the highest-quality open video model small enough to run on this computer without a GPU.").format(m=m.name)
+    return tr("{m} gives the best balance of visual quality, realistic motion and speed that fits in {v:.0f} GB of GPU memory.").format(m=m.name, v=hw.vram_gb)
 
 
 def companion_i2v(primary: ModelSpec, all_results: list[Compatibility]) -> Compatibility | None:

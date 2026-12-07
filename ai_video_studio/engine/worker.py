@@ -121,7 +121,8 @@ def main() -> None:
             try:
                 result = engine.generate(req)
                 emit({"event": "done", "job_id": req.job_id, "result": result,
-                      "request": {**msg["request"], "seed": req.seed, "width": req.width, "height": req.height,
+                      "request": {**msg["request"], "prompt": req.prompt, "negative_prompt": req.negative_prompt,
+                                  "direction_pending": False, "seed": req.seed, "width": req.width, "height": req.height,
                                   "num_frames": req.num_frames, "steps": req.steps,
                                   "guidance": req.guidance, "resolution": req.resolution, "aspect": req.aspect}})
             except GenerationCancelled:
