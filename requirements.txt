@@ -1,6 +1,6 @@
 # PyTorch is installed separately by install.py (it picks the CUDA / ROCm / MPS / CPU build for your hardware).
 diffusers>=0.35.0
-transformers>=4.51.0
+transformers>=4.56.0
 accelerate>=1.0.0
 safetensors>=0.4.3
 sentencepiece>=0.2.0
