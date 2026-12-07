@@ -120,12 +120,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--translator", action="store_true", help="download the Hebrew → English prompt translator")
     ap.add_argument("--doc", action="store_true", help="download the documentary tools (voice, images, translator)")
     ap.add_argument("--doc-auto", action="store_true", help="download the tools that write narration from photos")
+    ap.add_argument("--doc-hebrew", action="store_true", help="download the reader for Hebrew text on photos")
     a = ap.parse_args(argv)
     try:
         from .models import get_llm, get_model, mark_installed, model_path
         from .paths import models_dir
 
-        if a.doc_auto:
+        if a.doc_hebrew:
+            from ..doc.assets import HEBREW_ASSET as asset, asset_dir
+
+            target = asset_dir(asset["id"])
+            res = download(asset["repo_id"], target, list(asset["patterns"]), asset["name"], asset["license_name"],
+                           asset["license_url"])
+            (target / ".aivs_complete.json").write_text(json.dumps(res, indent=2))
+        elif a.doc_auto:
             from ..doc.assets import AUTO_ASSETS, asset_dir, asset_installed
 
             res = {}

@@ -300,6 +300,13 @@ class DocPage(QWidget):
         self.auto_lbl = label("", "Small", wrap=True)
         self.auto_lbl.hide()
         pv.addWidget(self.auto_lbl)
+        self.heb_btn = button(tr("Read the Hebrew text too"), "download", "Ghost")
+        self.heb_btn.setToolTip(tr("Downloads a reader for Hebrew text on photos (Qwen3-VL 2B, Apache 2.0, about "
+                                   "4.3 GB, once) and writes the narration again. It runs on this computer only; "
+                                   "without a graphics card it takes about a minute per photo with Hebrew text."))
+        self.heb_btn.clicked.connect(self._get_hebrew)
+        self.heb_btn.hide()
+        pv.addWidget(self.heb_btn)
         panel.setAcceptDrops(True)
         panel.installEventFilter(self)
 
@@ -401,6 +408,10 @@ class DocPage(QWidget):
         self.dl_status.setText(tr("Connecting to huggingface.co…"))
 
     def _dl_progress(self, k, b, total, speed):
+        if k == "hebrew":
+            self.auto_lbl.setText(tr("Downloading the Hebrew reader: {a} / {b} GB").format(
+                a=f"{b / 1e9:.2f}", b=f"{total / 1e9:.2f}"))
+            return
         if k == "auto":
             self.auto_lbl.setText(tr("Downloading the photo reader: {a} / {b} GB").format(
                 a=f"{b / 1e9:.2f}", b=f"{total / 1e9:.2f}"))
@@ -409,6 +420,15 @@ class DocPage(QWidget):
         self.dl_status.setText(f"{b / 1e9:.2f} / {total / 1e9:.2f} GB · {speed / 1e6:.1f} MB/s")
 
     def _dl_done(self, k, ok, msg):
+        if k == "hebrew":
+            self.heb_btn.setEnabled(True)
+            if ok:
+                self.heb_btn.hide()
+                self.toast.emit(tr("The Hebrew reader is installed."), "success")
+                self._auto_write(ask=False, confirmed=True)
+            else:
+                self.auto_lbl.setText(tr("Download failed: {e}").format(e=msg[:200]))
+            return
         if k == "auto":
             self.auto_btn.setEnabled(True)
             if ok and self._auto_after_dl:
@@ -569,6 +589,22 @@ class DocPage(QWidget):
         self.auto_lbl.setText(tr("Looking at the photos…"))
         self.auto_lbl.show()
 
+    def _get_hebrew(self):
+        from ..doc.assets import HEBREW_ASSET, asset_installed
+
+        if asset_installed(HEBREW_ASSET["id"]):
+            self._auto_write(ask=False, confirmed=True)
+            return
+        if QMessageBox.question(self, tr("Read the Hebrew text too"), tr(
+                "Download the reader for Hebrew text on photos ({gb} GB, once)? It runs on this computer only. "
+                "Afterwards the narration is written again, with what the Hebrew text says.").format(
+                gb=f"{HEBREW_ASSET['gb']:.1f}")) != QMessageBox.Yes:
+            return
+        self.heb_btn.setEnabled(False)
+        self.auto_lbl.setText(tr("Connecting to huggingface.co…"))
+        self.auto_lbl.show()
+        self.dl.start("hebrew", ["--doc-hebrew"])
+
     def _auto_read(self):
         self._abuf += bytes(self.auto_proc.readAllStandardOutput()).decode("utf-8", errors="replace")
         while "\n" in self._abuf:
@@ -577,7 +613,14 @@ class DocPage(QWidget):
                 e = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if e.get("event") == "progress":
+            if e.get("event") == "hebrew":
+                if e["i"] < e["n"]:
+                    self.auto_lbl.setText(tr("Reading the Hebrew text: photo {a} of {b}…").format(a=e["i"] + 1, b=e["n"]))
+                else:
+                    self.auto_lbl.setText(tr("Writing the Hebrew text…"))
+            elif e.get("event") == "status" and e.get("message") == "hebrew":
+                self.auto_lbl.setText(tr("Loading the Hebrew reader…"))
+            elif e.get("event") == "progress":
                 if e["i"] < e["n"]:
                     self.auto_lbl.setText(tr("Looking at photo {a} of {b}…").format(a=e["i"] + 1, b=e["n"]))
                 else:
@@ -594,6 +637,8 @@ class DocPage(QWidget):
         self.auto_btn.setEnabled(True)
         self.refresh()
         then_build, self._then_build = getattr(self, "_then_build", False), False
+        unread = int(self._asettings.get("hebrew_unread") or 0)
+        self.heb_btn.setVisible(unread > 0)
         if self._aout and Path(self._aout).exists():
             self._apply_settings(self._asettings)
             self.script.setPlainText(Path(self._aout).read_text(encoding="utf-8"))
@@ -606,6 +651,9 @@ class DocPage(QWidget):
             self.auto_lbl.setText(tr("The narration is ready in the script box. Check it and fix anything, then "
                                      "press Build."))
             self.toast.emit(tr("The narration was written from your photos."), "success")
+            if unread:
+                self.auto_lbl.setText(tr("{n} photos have Hebrew text that was not read yet. Press \"Read the Hebrew "
+                                         "text too\" to add it.").format(n=unread))
         else:
             self.auto_lbl.setText(tr("Writing the narration failed: {e}").format(
                 e=(self._aerr or str(code))[:200]))
@@ -836,6 +884,9 @@ class DocPage(QWidget):
             self.proc.kill()
 
     def shutdown(self):
+        for k in ("auto", "hebrew"):
+            if k in self.dl.procs:
+                self.dl.cancel(k)
         if self.auto_proc:
             self.auto_proc.kill()
             self.auto_proc.waitForFinished(3000)

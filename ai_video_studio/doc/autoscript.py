@@ -306,7 +306,10 @@ class Reader:
         title = pick_title(labels, quads)
         if info["product"] and (not title or all(_generic(w) for w in _words(title))):
             title = product_title(labels, quads)
-        return {"path": path, "ocr": ocr_text, "title": name_from_file(path, title), **info}
+        from .hebrew_ocr import looks_hebrew
+
+        return {"path": path, "ocr": ocr_text, "title": name_from_file(path, title), "hebrew_seen": looks_hebrew(labels),
+                **info}
 
 
 FILE_JUNK = {"img", "image", "photo", "pic", "picture", "dsc", "dscn", "pxl", "screenshot", "whatsapp", "edited",
@@ -499,13 +502,15 @@ def plan(reads: list[dict], title: str = "", idea: str = "") -> tuple[str, dict]
         detail = "short" if target / named < 6 else "full"
 
     def length(text: str) -> float:
-        return estimate(parse(text, title))["film_s"]
+        # the general estimate runs ~10% long for chaptered scripts with English names (measured on real builds)
+        return estimate(parse(text, title))["film_s"] * (1.0 if "\n# " not in text.strip("# ") else 0.9)
 
     text = compose(reads, title, detail, 3, intro, outro)
-    if target and detail != "short" and length(text) > target * 1.1:
+    # the narration speed is fitted later (up to 1.3× faster), so the text may run a little long
+    if target and detail != "short" and length(text) > target * 1.25:
         for level in (2, 1, 0):
             text = compose(reads, title, "full", level, intro, outro)
-            if length(text) <= target * 1.1:
+            if length(text) <= target * 1.25:
                 break
         else:
             if want.get("detail") != "full" and length(text) > target * 1.3:
@@ -518,7 +523,7 @@ def plan(reads: list[dict], title: str = "", idea: str = "") -> tuple[str, dict]
 
 
 def write_script(photos: list[str], title: str = "", emit=lambda e: None, idea: str = "") -> tuple[str, dict]:
-    from .assets import asset_dir
+    from .assets import asset_dir, asset_installed
 
     t0 = time.time()
     emit({"event": "status", "message": "loading"})
@@ -527,8 +532,48 @@ def write_script(photos: list[str], title: str = "", emit=lambda e: None, idea: 
     for i, p in enumerate(photos):
         emit({"event": "progress", "i": i, "n": len(photos), "elapsed": time.time() - t0})
         reads.append(reader.read(p))
+    del reader
     emit({"event": "progress", "i": len(photos), "n": len(photos), "elapsed": time.time() - t0})
-    return plan(reads, title, idea)
+    # photos with Hebrew text: read again with the Hebrew reader, if it is installed
+    hebrew = [r for r in reads if r.get("hebrew_seen")]
+    skipped = 0
+    if hebrew and asset_installed("hebrew-reader"):
+        import gc
+
+        gc.collect()
+        from .hebrew_ocr import HebrewReader
+
+        emit({"event": "status", "message": "hebrew"})
+        hr = HebrewReader(asset_dir("hebrew-reader"))
+        for i, r in enumerate(hebrew):
+            emit({"event": "hebrew", "i": i, "n": len(hebrew), "elapsed": time.time() - t0})
+            try:
+                merge_hebrew(r, hr.read(r["path"]))
+            except Exception as e:  # noqa: BLE001 — one unreadable photo should not stop the film
+                emit({"event": "warning", "message": f"{Path(r['path']).name}: {e}"})
+        emit({"event": "hebrew", "i": len(hebrew), "n": len(hebrew), "elapsed": time.time() - t0})
+    else:
+        skipped = len(hebrew)
+    text, settings = plan(reads, title, idea)
+    settings["hebrew_unread"] = skipped
+    return text, settings
+
+
+def merge_hebrew(r: dict, text: str) -> None:
+    """Adds what the Hebrew text says to what was read in English (English wins where both say something)."""
+    from .hebrew_ocr import hebrew_facts
+
+    h = hebrew_facts(text)
+    r["hebrew_text"] = text
+    if not r.get("kind") and h["kind"] and not r.get("product"):
+        r["kind"] = h["kind"]
+    if not r.get("kinds"):
+        r["kinds"] = h["kinds"]
+    r["aroma"] = list(dict.fromkeys((r.get("aroma") or []) + h["aroma"]))[:6]
+    if not r.get("terpenes") and len(h["terpenes"]) >= 2:
+        r["terpenes"] = h["terpenes"][:4]
+    if not r.get("title") and h["name_he"]:
+        r["title"] = h["name_he"]
 
 
 def main(argv: list[str]) -> int:

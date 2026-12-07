@@ -407,3 +407,27 @@ def test_film_idea_is_understood_and_fitted_to_the_length():
     assert "היבריד הוא הכלאה" in full and "# Strain 1" in full
     assert len(short) < len(full) and "תודה שצפיתם." in short and st["target_s"] == 30.0
     assert st["film_s"] <= 30 * 1.3
+
+
+def test_hebrew_text_on_photos():
+    from ai_video_studio.doc.autoscript import compose, facts, merge_hebrew
+    from ai_video_studio.doc.hebrew_ocr import hebrew_facts, logical_text, looks_hebrew, to_logical
+
+    # Florence-2 turns Hebrew into nonsense: that is how photos with Hebrew are found
+    assert looks_hebrew(["Blueberry", "D'I'D'19 IT", "n'I9iN", "Caviar"])
+    assert looks_hebrew(["HASHISH", "ППIОП . ПЛИХ", "ПлипП"])
+    assert not looks_hebrew(["Gelato", "HYBRID", "THC 24%", "RS11", "1.0g", "MAC 1"])
+    # visual order (as the reader writes it) → reading order, Latin words and numbers kept
+    assert to_logical("יקלד ,םיבנע ,ץומח") == "חמוץ, ענבים, דלקי"
+    assert to_logical("Pinene תיירוגטק") == "קטגוריית Pinene"
+    assert logical_text("ראיווק ירבולב\nBlueberry Caviar\nםוימירפ זז") == "בלוברי קוויאר\nBlueberry Caviar\nזז פרימיום"
+    assert logical_text("חמוץ, ענבים, דלקי") == "חמוץ, ענבים, דלקי"          # already in reading order
+    # facts with tolerance for misread letters; effects are never taken
+    h = hebrew_facts("סאור דדי\nגנטקה:\nGDP x Sour Grapes x Pluto\nאינידקה:\nסוג:\nארומה וטעם:\nחמוץ, עבים, דלקי\n"
+                     "השפעה:\nמרגיע\nאופוריה")
+    assert h["kind"] == "indica" and h["aroma"] == ["חמצמץ", "ענבים", "דלק"]
+    assert hebrew_facts("ארומה עמוקה\nוטעמים ייחודיים")["aroma"] == []
+    r = {"path": "/p/s.png", "title": "Sour Daddy", **facts("Sour Daddy GDP x Sour Grapes x Pluto")}
+    merge_hebrew(r, "סוג: אינדיקה\nארומה וטעם: חמוץ, ענבים, דלקי\nהשפעה: מרגיע")
+    text = compose([r])
+    assert "Sour Daddy הוא זן אינדיקה." in text and "חמצמץ, ענבים ודלק" in text and "מרגיע" not in text

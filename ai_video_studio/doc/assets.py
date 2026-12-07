@@ -43,6 +43,15 @@ AUTO_ASSETS = [
 ]
 AUTO_GB = sum(a["gb"] for a in AUTO_ASSETS)
 
+# optional: reading Hebrew text on photos (Florence-2 reads only Latin letters)
+HEBREW_ASSET = {
+    "id": "hebrew-reader", "name": "Qwen3-VL 2B (reads Hebrew text on photos)", "repo_id": "Qwen/Qwen3-VL-2B-Instruct",
+    "patterns": ["config.json", "generation_config.json", "preprocessor_config.json", "video_preprocessor_config.json",
+                 "chat_template.json", "model.safetensors", "merges.txt", "vocab.json", "tokenizer.json",
+                 "tokenizer_config.json"],
+    "gb": 4.3, "license_name": "Apache 2.0", "license_url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct",
+}
+
 
 def asset_dir(asset_id: str) -> Path:
     from ..core.paths import models_dir

@@ -597,4 +597,16 @@ HE = {
     "The narration is written. Building the film…": "הקריינות נכתבה. בונה את הסרט…",
     "The film is ready. To change something, edit the idea or the script and press the button again.": "הסרט מוכן. כדי לשנות משהו, עורכים את הרעיון או את התסריט ולוחצים שוב.",
     "length set by the idea: {t} (the narration speed is fitted)": "אורך לפי הרעיון: {t} (מהירות הקריינות מותאמת)",
+    "Read the Hebrew text too": "קרא גם את הטקסט בעברית",
+    "Downloads a reader for Hebrew text on photos (Qwen3-VL 2B, Apache 2.0, about 4.3 GB, once) and writes the narration again. It runs on this computer only; without a graphics card it takes about a minute per photo with Hebrew text.":
+        "מוריד קורא לטקסט בעברית שעל התמונות (Qwen3-VL 2B, ‏Apache 2.0, כ־4.3GB, פעם אחת) וכותב את הקריינות מחדש. הוא רץ רק על המחשב הזה. בלי כרטיס מסך זה לוקח כדקה לכל תמונה עם טקסט בעברית.",
+    "The Hebrew reader is installed.": "קורא העברית הותקן.",
+    "Downloading the Hebrew reader: {a} / {b} GB": "מוריד את קורא העברית: {a} / {b} GB",
+    "Download the reader for Hebrew text on photos ({gb} GB, once)? It runs on this computer only. Afterwards the narration is written again, with what the Hebrew text says.":
+        "להוריד את הקורא לטקסט בעברית שעל התמונות ({gb} GB, פעם אחת)? הוא רץ רק על המחשב הזה. אחר כך הקריינות נכתבת מחדש, עם מה שכתוב בעברית.",
+    "Reading the Hebrew text: photo {a} of {b}…": "קורא את הטקסט בעברית: תמונה {a} מתוך {b}…",
+    "Loading the Hebrew reader…": "טוען את קורא העברית…",
+    "{n} photos have Hebrew text that was not read yet. Press \"Read the Hebrew text too\" to add it.":
+        "ב־{n} תמונות יש טקסט בעברית שעוד לא נקרא. לחץ „קרא גם את הטקסט בעברית” כדי להוסיף אותו.",
+    "Qwen3-VL 2B (reads Hebrew text on photos)": "Qwen3-VL 2B (קורא טקסט בעברית שעל התמונות)",
 }
