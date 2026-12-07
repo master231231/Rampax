@@ -210,3 +210,11 @@ def test_doc_caption_split_and_music():
     import numpy as np
 
     assert np.isfinite(m).all() and np.abs(m).max() <= 1.0
+
+
+def test_script_pasted_into_create_is_detected():
+    from ai_video_studio.ui.create_page import looks_like_script
+
+    assert looks_like_script("# פרק\n[תמונה: a lab]\nמשפט.\n[תמונה: dna]\nעוד משפט.")
+    assert looks_like_script("[visual: greenhouse at sunset]\n" + "קליפורניה. " * 40)
+    assert not looks_like_script("a red fox running through fresh snow, golden hour")

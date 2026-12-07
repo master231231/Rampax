@@ -190,6 +190,16 @@ def apply(app) -> str:
     from ..i18n import is_rtl
 
     app.setLayoutDirection(Qt.RightToLeft if is_rtl() else Qt.LeftToRight)
+    if is_rtl():
+        # Translate Qt's own buttons (Yes/No/Cancel/OK) and dialogs.
+        from PySide6.QtCore import QLibraryInfo, QTranslator
+
+        app._qt_translators = []
+        for name in ("qtbase_he", "qt_he"):
+            t = QTranslator(app)
+            if t.load(name, QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+                app.installTranslator(t)
+                app._qt_translators.append(t)
     app.setStyleSheet(stylesheet(font, _arrow_file(), is_rtl()))
     return font
 

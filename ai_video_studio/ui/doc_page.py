@@ -254,6 +254,18 @@ class DocPage(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------ script helpers
+    def load_script(self, text: str):
+        """Take a script pasted elsewhere (e.g. the Create page)."""
+        if self.busy():
+            return
+        lines = text.splitlines()
+        if not self.title.text().strip():
+            for ln in lines:
+                if ln.strip().startswith("#"):
+                    self.title.setText(ln.strip().lstrip("#").strip())
+                    break
+        self.script.setPlainText(text)
+
     def _example(self):
         if self.script.toPlainText().strip() and QMessageBox.question(
                 self, tr("Example script"), tr("Replace the current script with the example?")) != QMessageBox.Yes:

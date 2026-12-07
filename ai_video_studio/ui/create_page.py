@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -49,9 +50,18 @@ STAGE_LABEL = {
 }
 
 
+_SCRIPT_RE = re.compile(r"^\s*(#|\[\s*(תמונה|visual|image)\s*:)", re.M | re.I)
+
+
+def looks_like_script(text: str) -> bool:
+    """A documentary script (chapters / [image: …] lines) pasted into the clip prompt."""
+    return len(_SCRIPT_RE.findall(text)) >= 2 or (bool(_SCRIPT_RE.search(text)) and len(text) > 300)
+
+
 class CreatePage(QWidget):
     openInLibrary = Signal(str)
     toast = Signal(str, str)
+    toDocumentary = Signal(str)
 
     def __init__(self, jobs: JobManager):
         super().__init__()
@@ -538,7 +548,22 @@ class CreatePage(QWidget):
         if not req:
             return
         spec = self.spec
-        if len(self.prompt.toPlainText().strip()) > 600:
+        if looks_like_script(self.prompt.toPlainText()):
+            box = QMessageBox(QMessageBox.Information, tr("This is a documentary script"),
+                              tr("This text looks like a documentary script (chapters, [image: …] lines, "
+                                 "narration). This page makes one short silent clip. Scripts with narration, "
+                                 "images, music and captions are built on the Documentary page."), parent=self)
+            move = box.addButton(tr("Move to Documentary"), QMessageBox.AcceptRole)
+            anyway = box.addButton(tr("Make one clip anyway"), QMessageBox.DestructiveRole)
+            box.addButton(tr("Cancel"), QMessageBox.RejectRole)
+            box.setDefaultButton(move)
+            box.exec()
+            if box.clickedButton() is move:
+                self.toDocumentary.emit(self.prompt.toPlainText().strip())
+                return
+            if box.clickedButton() is not anyway:
+                return
+        elif len(self.prompt.toPlainText().strip()) > 600:
             box = QMessageBox(QMessageBox.Warning, tr("Very long description"),
                               tr("This model makes ONE short clip of a few seconds, without sound, narration or "
                                  "on-screen text. A long script (several scenes, minutes, narration, music) can't be "

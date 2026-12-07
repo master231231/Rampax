@@ -105,6 +105,7 @@ class MainWindow(QMainWindow):
             p.toast.connect(self.notify)
         self.library.reuse.connect(self._reuse)
         self.history.reuse.connect(self._reuse)
+        self.create.toDocumentary.connect(self._to_documentary)
         self.history.retry.connect(self._retry)
         self.history.showInLibrary.connect(self._show_in_library)
         self.models.changed.connect(self.create.refresh_models)
@@ -138,6 +139,11 @@ class MainWindow(QMainWindow):
         wiz.completed.connect(self.create.refresh_models)
         wiz.completed.connect(self.models.rebuild)
         wiz.exec()
+
+    def _to_documentary(self, text: str):
+        self.doc.load_script(text)
+        self.go(self.stack.indexOf(self.doc))
+        self.notify(tr("Script moved to the Documentary page. Check the title and press Build."), "info")
 
     def _reuse(self, req: dict):
         self.create.load_request(req)
