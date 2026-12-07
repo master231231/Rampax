@@ -305,3 +305,33 @@ def test_depth_mover_moves_near_pixels_more():
     near = np.abs(a[:, 10:60] - b[:, 10:60]).mean()
     far = np.abs(a[:, 100:150] - b[:, 100:150]).mean()
     assert near > 0 and far > 0
+
+
+def test_narration_from_photos_text_logic():
+    from ai_video_studio.doc.autoscript import compose, describe, facts, pick_title
+
+    box = lambda y, h: [0, y, 100, y, 100, y + h, 0, y + h]
+    # the largest name wins, generic words and numbers don't count
+    assert pick_title(["CALIFORNIA . 2026", "LANTZ", "THC 26%"], [box(0, 40), box(50, 200), box(300, 300)]) == "Lantz"
+    assert pick_title(["TOP STRAINS", "2026", "RS11"], [box(0, 300), box(0, 300), box(0, 100)]) == "RS11"
+    # a chart of many names of the same size has no single name
+    assert pick_title(["Toad Venom", "Black Maple", "Moonbow", "Blue Lobster"], [box(0, 50)] * 4) == ""
+    f = facts("INDICA THC 26% TERPENES Mycene Caryophyllene Limonene")
+    assert f["kind"] == "indica" and f["terpenes"] == ["Myrcene", "Caryophyllene", "Limonene"]
+    assert facts("INDICA HYBRID SATIVA")["kind"] == ""
+    d = describe('The image is a close-up of a cannabis plant with the word "Lantz" written in gold letters at the '
+                 'top. The leaves are a deep purple color. Below it, it states 26% THC and stress relief. The '
+                 'overall design is modern and eye-catching.')
+    assert d == ["A close-up of a cannabis plant.", "The leaves are a deep purple color."]
+    reads = [{"path": "/p/a.png", "title": "", "kind": "", "terpenes": []},
+             {"path": "/p/b.png", "title": "Lantz", "kind": "hybrid", "terpenes": ["Limonene", "Pinene"]},
+             {"path": "/p/c.png", "title": "RS11", "kind": "", "terpenes": []}]
+    text = compose(reads, [["סקירה."], ["עלים סגולים."], []], "California 2026")
+    assert text.splitlines()[0] == "# California 2026"
+    assert "בסרט הזה: Lantz ו-RS11." in text
+    assert "Lantz, זן היבריד. עלים סגולים. בין הטרפנים: Limonene ו-Pinene." in text
+    assert "[תמונה: /p/c.png]" in text and text.count("[תמונה: /p/a.png]") == 1
+    from ai_video_studio.doc.script import parse
+
+    sc = parse(text, "California 2026")
+    assert len(sc.shots) >= 3

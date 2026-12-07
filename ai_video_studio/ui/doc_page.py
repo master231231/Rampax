@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
                                QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 from ..core.paths import open_in_file_manager
-from ..doc.assets import TOTAL_GB, documentaries_dir, doc_ready, missing_assets
+from ..doc.assets import AUTO_GB, TOTAL_GB, auto_ready, documentaries_dir, doc_ready, missing_assets
 from ..doc.images import STYLES
 from ..doc.script import estimate, parse
 from ..i18n import tr
@@ -125,6 +125,8 @@ class DocPage(QWidget):
     def __init__(self):
         super().__init__()
         self.proc: QProcess | None = None
+        self.auto_proc: QProcess | None = None
+        self._auto_after_dl = False
         self.folder: Path | None = None
         self.dl = Downloader()
         self.dl.progress.connect(self._dl_progress)
@@ -260,6 +262,16 @@ class DocPage(QWidget):
         prow.addWidget(self.photos_clear)
         prow.addStretch()
         pv.addLayout(prow)
+        self.auto_btn = button(tr("Write narration from the photos"), "create", "Ghost")
+        self.auto_btn.setToolTip(tr("The computer looks at your photos, reads the names printed on them and writes "
+                                    "a Hebrew script: a chapter per photo. Everything runs on this computer. "
+                                    "Edit the text as you like before building."))
+        self.auto_btn.clicked.connect(lambda: self._auto_write(ask=True))
+        self.auto_btn.hide()
+        pv.addWidget(self.auto_btn)
+        self.auto_lbl = label("", "Small", wrap=True)
+        self.auto_lbl.hide()
+        pv.addWidget(self.auto_lbl)
         panel.setAcceptDrops(True)
         panel.installEventFilter(self)
 
@@ -348,7 +360,7 @@ class DocPage(QWidget):
     def refresh(self):
         ready = doc_ready()
         self.setup_card.setVisible(not ready)
-        self.build_btn.setEnabled(ready and self.proc is None)
+        self.build_btn.setEnabled(ready and self.proc is None and self.auto_proc is None)
         if not ready and not self.dl.busy("doc"):
             miss = ", ".join(tr(a["name"]) for a in missing_assets())
             self.dl_status.setText(tr("Missing: ") + miss)
@@ -359,11 +371,23 @@ class DocPage(QWidget):
         self.dl_bar.show()
         self.dl_status.setText(tr("Connecting to huggingface.co…"))
 
-    def _dl_progress(self, _k, b, total, speed):
+    def _dl_progress(self, k, b, total, speed):
+        if k == "auto":
+            self.auto_lbl.setText(tr("Downloading the photo reader: {a} / {b} GB").format(
+                a=f"{b / 1e9:.2f}", b=f"{total / 1e9:.2f}"))
+            return
         self.dl_bar.setValue(int(b / max(1, total) * 1000))
         self.dl_status.setText(f"{b / 1e9:.2f} / {total / 1e9:.2f} GB · {speed / 1e6:.1f} MB/s")
 
-    def _dl_done(self, _k, ok, msg):
+    def _dl_done(self, k, ok, msg):
+        if k == "auto":
+            self.auto_btn.setEnabled(True)
+            if ok and self._auto_after_dl:
+                self._auto_after_dl = False
+                self._auto_write(ask=False, confirmed=True)
+            elif not ok:
+                self.auto_lbl.setText(tr("Download failed: {e}").format(e=msg[:200]))
+            return
         self.dl_btn.setEnabled(True)
         self.dl_bar.hide()
         if ok:
@@ -378,6 +402,12 @@ class DocPage(QWidget):
                                                 tr("Images") + " (*.jpg *.jpeg *.png *.webp *.bmp)")
         if files:
             self._set_film_photos(self.photos + files)
+            self._photos_added()
+
+    def _photos_added(self):
+        """New photos: if there is no script yet, write one from them."""
+        if self.photos and not self.script.toPlainText().strip():
+            self._auto_write(ask=False)
 
     def _set_film_photos(self, paths: list[str]):
         from ..doc.images import own_images, natural_key
@@ -390,6 +420,7 @@ class DocPage(QWidget):
                 pass
         self.photos = sorted(dict.fromkeys(files), key=natural_key)
         self.photos_clear.setVisible(bool(self.photos))
+        self.auto_btn.setVisible(bool(self.photos))
         if self.photos:
             self.photos_lbl.setText(tr("{n} photos, shown in order of their file names. The narration is spread "
                                        "over them from start to end.").format(n=len(self.photos)))
@@ -407,9 +438,83 @@ class DocPage(QWidget):
             photos = self.script._photos(e.mimeData())
             if photos:
                 self._set_film_photos(self.photos + photos)
+                self._photos_added()
                 e.acceptProposedAction()
                 return True
         return super().eventFilter(obj, e)
+
+    # ------------------------------------------------------------------ narration from photos
+    def _auto_write(self, ask: bool = True, confirmed: bool = False):
+        if self.auto_proc is not None or self.busy() or not self.photos:
+            return
+        if not confirmed and self.script.toPlainText().strip() and QMessageBox.question(
+                self, tr("Write narration from the photos"),
+                tr("Replace the current script with a new one written from the photos?")) != QMessageBox.Yes:
+            return
+        if not auto_ready():
+            if QMessageBox.question(self, tr("Write narration from the photos"), tr(
+                    "To write narration from photos, the computer needs a small photo reader and an "
+                    "English → Hebrew translator ({gb} GB, once). They run on this computer only. Download now?")
+                    .format(gb=f"{AUTO_GB:.1f}")) != QMessageBox.Yes:
+                return
+            self._auto_after_dl = True
+            self.auto_btn.setEnabled(False)
+            self.auto_lbl.setText(tr("Connecting to huggingface.co…"))
+            self.auto_lbl.show()
+            self.dl.start("auto", ["--doc-auto"])
+            return
+        work = documentaries_dir() / ".narration"
+        work.mkdir(parents=True, exist_ok=True)
+        job = {"photos": list(self.photos), "title": self.title.text().strip(), "out": str(work / "script.txt")}
+        (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        from ..core.paths import python_exe
+
+        p = QProcess(self)
+        p.setProgram(python_exe())
+        p.setArguments(["-u", "-m", "ai_video_studio.doc.autoscript", str(work / "job.json")])
+        p.setWorkingDirectory(str(Path(__file__).resolve().parents[2]))
+        p.setProcessChannelMode(QProcess.SeparateChannels)
+        self._abuf, self._aout, self._aerr = "", "", ""
+        p.readyReadStandardOutput.connect(self._auto_read)
+        p.finished.connect(self._auto_finished)
+        self.auto_proc = p
+        p.start()
+        self.auto_btn.setEnabled(False)
+        self.build_btn.setEnabled(False)
+        self.auto_lbl.setText(tr("Looking at the photos…"))
+        self.auto_lbl.show()
+
+    def _auto_read(self):
+        self._abuf += bytes(self.auto_proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        while "\n" in self._abuf:
+            line, self._abuf = self._abuf.split("\n", 1)
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if e.get("event") == "progress":
+                if e["i"] < e["n"]:
+                    self.auto_lbl.setText(tr("Looking at photo {a} of {b}…").format(a=e["i"] + 1, b=e["n"]))
+                else:
+                    self.auto_lbl.setText(tr("Writing the Hebrew text…"))
+            elif e.get("event") == "done":
+                self._aout = e["out"]
+            elif e.get("event") == "error":
+                self._aerr = e.get("message", "")
+
+    def _auto_finished(self, code, _status):
+        self._auto_read()
+        self.auto_proc = None
+        self.auto_btn.setEnabled(True)
+        self.refresh()
+        if self._aout and Path(self._aout).exists():
+            self.script.setPlainText(Path(self._aout).read_text(encoding="utf-8"))
+            self.auto_lbl.setText(tr("The narration is ready in the script box. Check it and fix anything, then "
+                                     "press Build."))
+            self.toast.emit(tr("The narration was written from your photos."), "success")
+        else:
+            self.auto_lbl.setText(tr("Writing the narration failed: {e}").format(
+                e=(self._aerr or str(code))[:200]))
 
     def _add_photos(self):
         files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for these scenes"), "",
@@ -629,6 +734,9 @@ class DocPage(QWidget):
             self.proc.kill()
 
     def shutdown(self):
+        if self.auto_proc:
+            self.auto_proc.kill()
+            self.auto_proc.waitForFinished(3000)
         if self.proc:
             self.proc.kill()
             self.proc.waitForFinished(3000)

@@ -31,6 +31,21 @@ DOC_ASSETS = [
 
 TOTAL_GB = sum(a["gb"] for a in DOC_ASSETS)
 
+# optional: writing the narration from the user's photos (downloaded the first time it is used)
+AUTO_ASSETS = [
+    {"id": "vision", "name": "Florence-2 base (describes photos, reads their text)",
+     "repo_id": "florence-community/Florence-2-base",
+     "patterns": ["config.json", "generation_config.json", "preprocessor_config.json", "processor_config.json",
+                  "model.safetensors", "added_tokens.json", "merges.txt", "vocab.json", "tokenizer.json",
+                  "tokenizer_config.json", "special_tokens_map.json"],
+     "gb": 0.46, "license_name": "MIT", "license_url": "https://huggingface.co/florence-community/Florence-2-base"},
+    {"id": "he-writer", "name": "English → Hebrew translator (OPUS-MT)", "repo_id": "Helsinki-NLP/opus-mt-en-he",
+     "patterns": ["config.json", "generation_config.json", "pytorch_model.bin", "source.spm", "target.spm",
+                  "tokenizer_config.json", "vocab.json"],
+     "gb": 0.3, "license_name": "Apache 2.0", "license_url": "https://huggingface.co/Helsinki-NLP/opus-mt-en-he"},
+]
+AUTO_GB = sum(a["gb"] for a in AUTO_ASSETS)
+
 
 def asset_dir(asset_id: str) -> Path:
     from ..core.paths import models_dir
@@ -51,6 +66,10 @@ def missing_assets() -> list[dict]:
 
         out.append({"id": "translator", "name": t["name"], "gb": t["download_gb"]})
     return out
+
+
+def auto_ready() -> bool:
+    return all(asset_installed(a["id"]) for a in AUTO_ASSETS)
 
 
 def doc_ready() -> bool:
