@@ -1,0 +1,149 @@
+"""Fast tests that don't need model weights:  python -m pytest -q tests"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+os.environ["AIVS_HOME"] = tempfile.mkdtemp(prefix="aivs_test_")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from ai_video_studio.core import media  # noqa: E402
+from ai_video_studio.core.hardware import GPUInfo, HardwareReport, detect  # noqa: E402
+from ai_video_studio.core.models import MODELS, get_model, recommend  # noqa: E402
+from ai_video_studio.engine.pipelines import GenerationRequest  # noqa: E402
+from ai_video_studio.library.db import Library  # noqa: E402
+from ai_video_studio.prompt import enhancer  # noqa: E402
+
+
+def _hw(vram: float, ram: float, backend: str = "cuda") -> HardwareReport:
+    gpus = [GPUInfo("GPU", "nvidia" if backend == "cuda" else "apple", vram, backend, usable=True)] if vram else []
+    return HardwareReport("Linux", "6", "x86_64", "3.12", "cpu", 8, 16, False, ram, ram, 500, "/",
+                          gpus=gpus, torch_backend=backend if vram else "cpu")
+
+
+@pytest.mark.parametrize("spec", MODELS, ids=lambda m: m.id)
+def test_frame_rules(spec):
+    a, b = spec.frame_rule
+    for s in (0.5, 1, 2, 3, 5, 8, 30):
+        n = spec.frames_for_seconds(s)
+        assert spec.min_frames <= n <= spec.max_frames
+        assert (n - b) % a == 0
+
+
+@pytest.mark.parametrize("spec", MODELS, ids=lambda m: m.id)
+def test_resolutions_divisible(spec):
+    mult = 32 if spec.family in ("ltx",) or spec.id == "wan22-ti2v-5b" else 16
+    if spec.family == "cogvideox":
+        mult = 16
+    for res in spec.resolutions.values():
+        for w, h in res.values():
+            assert w % mult == 0 and h % mult == 0, (spec.id, w, h)
+
+
+def test_request_resolve_snaps_frames():
+    spec = get_model("wan21-t2v-1.3b")
+    r = GenerationRequest(job_id="x", model_id=spec.id, prompt="p", num_frames=30)
+    r.resolve(spec)
+    assert r.num_frames == 29 and r.width == 832 and r.height == 480 and r.seed >= 0
+    with pytest.raises(ValueError):
+        GenerationRequest(job_id="y", model_id=spec.id, prompt="p", mode="i2v").resolve(spec)
+
+
+@pytest.mark.parametrize("vram,ram,backend,expected", [
+    (24, 64, "cuda", "wan22-ti2v-5b"),
+    (8, 16, "cuda", "wan21-t2v-1.3b"),
+    (80, 256, "cuda", "hunyuanvideo"),
+    (0, 32, "cpu", "wan21-t2v-1.3b"),
+    (46, 64, "mps", "wan22-ti2v-5b"),
+])
+def test_recommendation(vram, ram, backend, expected):
+    primary, results = recommend(_hw(vram, ram, backend))
+    assert primary.usable and primary.model.id == expected
+    assert len(results) == len(MODELS)
+
+
+def test_no_model_on_tiny_machine():
+    primary, _ = recommend(_hw(0, 8, "cpu"))
+    assert not primary.usable
+
+
+def test_detect_runs():
+    r = detect()
+    assert r.cpu_threads >= 1 and r.ram_gb > 0
+    assert HardwareReport.from_dict(r.to_dict()).cpu_name == r.cpu_name
+
+
+def test_enhancer_rules_keeps_subject_and_adds_sections():
+    res = enhancer.rules_enhance("Create a cinematic video of a luxury greenhouse with golden sunlight",
+                                 {"camera": "orbit"})
+    p = res["prompt"].lower()
+    assert "greenhouse" in p and "orbit" in p and res["negative_prompt"]
+    assert set(res["sections"]) >= {"scene", "camera", "lighting", "composition", "style", "environment"}
+    assert not p.startswith("create")
+
+
+def test_apply_direction():
+    out = enhancer.apply_direction("A cat on a sofa", {"camera": "pan left", "lighting": "neon night", "motion": 5})
+    assert "pan" in out and "neon" in out and "dynamic" in out
+
+
+def test_library_roundtrip(tmp_path):
+    lib = Library(tmp_path / "lib.db")
+    req = {"model_id": "wan21-t2v-1.3b", "prompt": "p", "user_prompt": "u", "mode": "t2v", "seed": 5}
+    lib.add_job("j1", req, "Wan")
+    vid = tmp_path / "a.mp4"
+    vid.write_bytes(b"x")
+    lib.complete("j1", {"video_path": str(vid), "width": 10, "height": 10, "num_frames": 9, "fps": 16, "duration": 0.5,
+                        "seconds_taken": 1})
+    assert lib.videos()[0]["id"] == "j1"
+    lib.add_job("j2", req, "Wan")
+    lib.mark_interrupted()
+    assert lib.get("j2")["status"] == "failed"
+    lib.delete("j1")
+    assert not vid.exists() and lib.videos() == []
+
+
+def test_write_mp4_and_interpolate(tmp_path):
+    frames = np.random.rand(9, 64, 96, 3).astype(np.float32)
+    out = media.write_mp4(frames, tmp_path / "t.mp4", fps=16)
+    info = media.probe(out)
+    assert info["width"] == 96 and info["height"] == 64
+    out2 = media.write_mp4(frames, tmp_path / "t2.mp4", fps=16, target_fps=24, upscale_height=128)
+    info2 = media.probe(out2)
+    assert info2["height"] == 128 and round(info2["fps"]) == 24
+    media.write_thumbnail(frames, tmp_path / "t.jpg")
+    assert (tmp_path / "t.jpg").stat().st_size > 0
+
+
+def test_worker_protocol_offline():
+    """The worker starts, answers ping, refuses an uninstalled model cleanly, and has offline mode on."""
+    env = dict(os.environ)
+    p = subprocess.Popen([sys.executable, "-m", "ai_video_studio.engine.worker"], cwd=ROOT, env=env,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    assert json.loads(p.stdout.readline())["event"] == "ready"
+    p.stdin.write(json.dumps({"cmd": "ping"}) + "\n")
+    p.stdin.flush()
+    assert json.loads(p.stdout.readline())["event"] == "pong"
+    p.stdin.write(json.dumps({"cmd": "generate", "request": {"job_id": "z", "model_id": "hunyuanvideo",
+                                                             "prompt": "x"}}) + "\n")
+    p.stdin.flush()
+    while True:
+        e = json.loads(p.stdout.readline())
+        if e["event"] in ("error", "done"):
+            break
+    assert e["event"] == "error" and "not installed" in e["message"]
+    p.stdin.write(json.dumps({"cmd": "enhance", "job_id": "e", "text": "a dog on a beach"}) + "\n")
+    p.stdin.flush()
+    e = json.loads(p.stdout.readline())
+    assert e["event"] == "enhanced" and "dog" in e["result"]["prompt"].lower()
+    p.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+    p.stdin.flush()
+    assert p.wait(timeout=20) == 0
