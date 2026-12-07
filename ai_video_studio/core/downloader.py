@@ -21,6 +21,10 @@ from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+# Slow or flaky home connections: give each request more time before treating it as failed.
+os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "60")
+os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")
+ATTEMPTS = 6
 
 
 def emit(evt: dict) -> None:
@@ -60,9 +64,21 @@ def download(repo_id: str, target: Path, patterns: list[str], label: str, licens
     err: list[BaseException] = []
 
     def run():
+        # A dropped connection makes snapshot_download fail ("cannot find the requested files in the
+        # local cache"). Finished files are kept, so simply try again a few times, waiting longer each time.
         try:
-            snapshot_download(repo_id, revision=info.sha, local_dir=str(target),
-                              allow_patterns=patterns, max_workers=8)
+            for attempt in range(1, ATTEMPTS + 1):
+                try:
+                    snapshot_download(repo_id, revision=info.sha, local_dir=str(target),
+                                      allow_patterns=patterns, max_workers=4)
+                    return
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    if attempt == ATTEMPTS:
+                        raise
+                    emit({"event": "retry", "attempt": attempt, "message": str(e)[:200]})
+                    time.sleep(min(60, 5 * attempt))
         except BaseException as e:  # noqa: BLE001
             err.append(e)
         finally:
