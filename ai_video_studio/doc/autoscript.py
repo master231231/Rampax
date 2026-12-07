@@ -14,7 +14,8 @@ facts printed on the photo (a poster, a label, a package) plus general backgroun
 The result is an ordinary script: a chapter per photo with its own [תמונה: …] line, ready to edit.
 
 Run as a child process: python -m ai_video_studio.doc.autoscript job.json
-job.json = {"photos": [...], "title": "...", "out": "script.txt"}; JSON events go to stdout.
+job.json = {"photos": [...], "title": "...", "idea": "...", "out": "script.txt"}; JSON events go to stdout.
+The "done" event carries the film settings the idea asked for (length, format, music; see idea.py).
 """
 from __future__ import annotations
 
@@ -348,76 +349,77 @@ def _to(name: str) -> str:
     return ("ל-" if re.match(r"[A-Za-z0-9]", name) else "ל") + name
 
 
-def explain(r: dict, said_before: set) -> list[str]:
-    """Sentences about one strain or product, from what is printed on its photo."""
+def explain(r: dict, said_before: set, level: int = 3) -> list[str]:
+    """Sentences about one strain or product, from what is printed on its photo.
+
+    level 3 says everything; lower levels leave out first the general background (what terpenes are),
+    then the explanations (what a hybrid is, how Live Resin is made), then the extra facts — so a film with
+    a set length can be made shorter without losing the main facts."""
     name = r["title"]
     out: list[str] = []
+
+    def add(lv: int, text: str, mark: str = ""):
+        if lv <= level and (not mark or mark not in said_before):
+            out.append(text)
+            if mark:
+                said_before.add(mark)
+
     product = r.get("product")
-    if product == "edibles":
-        out.append(f"{name}: מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו." if name else
-                   "מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו.")
-        if r.get("product_tastes"):
-            out.append(f"בסדרה יש טעמים כמו {he_list(r['product_tastes'][:5])}.")
-    elif product == "hash":
-        out.append(f"{name}: תמצית שמופקת מהטריכומות, השערות הדביקות שעל התפרחת, ונדחסת לגוש." if name else
-                   "חשיש הוא תמצית שמופקת מהטריכומות, השערות הדביקות שעל התפרחת, ונדחסת לגוש.")
-    elif product == "vape":
-        out.append(f"{name}: מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת." if name else
-                   "מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת.")
-    elif product == "extracts":
-        out.append(f"{name}: תמציות, כלומר החומרים הפעילים והטרפנים שהופרדו מהצמח." if name else
-                   "תמציות, כלומר החומרים הפעילים והטרפנים שהופרדו מהצמח.")
-    elif product == "flower":
-        out.append(f"{name}: תפרחות מיובשות של הצמח, כמו שהן אחרי הייבוש והייבון." if name else
-                   "תפרחות מיובשות של הצמח, כמו שהן אחרי הייבוש והייבון.")
+    first = {
+        "edibles": "מוצרי מאכל, שבהם הקנאביס משולב במתכון עצמו.",
+        "hash": "תמצית שמופקת מהטריכומות, השערות הדביקות שעל התפרחת, ונדחסת לגוש.",
+        "vape": "מוצרי אידוי, שבהם התמצית מתחממת ולא נשרפת.",
+        "extracts": "תמציות, כלומר החומרים הפעילים והטרפנים שהופרדו מהצמח.",
+        "flower": "תפרחות מיובשות של הצמח, כמו שהן אחרי הייבוש והייבון.",
+    }.get(product or "")
+    if first:
+        add(0, f"{name}: {first}" if name else ("חשיש הוא " + first if product == "hash" else first))
+        if product == "edibles" and r.get("product_tastes"):
+            add(1, f"בסדרה יש טעמים כמו {he_list(r['product_tastes'][:5])}.")
     elif name and r.get("kind"):
-        out.append(f"{name} הוא זן {KINDS[r['kind']]}.")
+        add(0, f"{name} הוא זן {KINDS[r['kind']]}.")
     elif name:
-        out.append(f"{name}.")
+        add(0, f"{name}.")
 
     if r.get("extracts"):
         names = [n for n, _a in r["extracts"]]
         if product == "hash":
-            out.append(f"יש כמה סוגים נפוצים: {he_list(names)}." if len(names) > 1 else f"הסוג: {names[0]}.")
+            add(1, f"יש כמה סוגים נפוצים: {he_list(names)}." if len(names) > 1 else f"הסוג: {names[0]}.")
         else:
-            out.append(f"בסדרה יש כמה סוגי תמציות: {he_list(names)}." if len(names) > 1 else
-                       f"התמצית היא {names[0]}.")
-        out += [a for _n, a in r["extracts"][:4]]
+            add(1, f"בסדרה יש כמה סוגי תמציות: {he_list(names)}." if len(names) > 1 else
+                f"התמצית היא {names[0]}.")
+        for _n, a in r["extracts"][:4]:
+            add(2, a)
     if product and len(r.get("kinds", [])) >= 2:
-        out.append(f"יש גרסאות {he_list([KINDS[k] for k in r['kinds']])}.")
-        if "kinds-all" not in said_before:
-            out.append("אינדיקה וסאטיבה הן שתי המשפחות הגדולות של הצמח, והיבריד הוא הכלאה ביניהן.")
-            said_before.add("kinds-all")
-    elif r.get("kind") and r["kind"] not in said_before:
-        out.append(KIND_ABOUT[r["kind"]])
-        said_before.add(r["kind"])
+        add(1, f"יש גרסאות {he_list([KINDS[k] for k in r['kinds']])}.")
+        add(3, "אינדיקה וסאטיבה הן שתי המשפחות הגדולות של הצמח, והיבריד הוא הכלאה ביניהן.", "kinds-all")
+    elif r.get("kind"):
+        add(2, KIND_ABOUT[r["kind"]], r["kind"])
 
     if not product and name and r.get("top_list"):
-        out.append(f"הוא מופיע ברשימת הזנים המובילים של {r['year']}." if r.get("year") else
-                   "הוא מופיע ברשימת הזנים המובילים.")
+        add(2, f"הוא מופיע ברשימת הזנים המובילים של {r['year']}." if r.get("year") else
+            "הוא מופיע ברשימת הזנים המובילים.")
     if r.get("parents"):
         p = r["parents"]
-        out.append(f"הגנטיקה שלו היא הכלאה בין {p[0]} {_to(p[1])}." if len(p) == 2 else
-                   f"הגנטיקה שלו משלבת את {he_list(p)}.")
+        add(1, f"הגנטיקה שלו היא הכלאה בין {p[0]} {_to(p[1])}." if len(p) == 2 else
+            f"הגנטיקה שלו משלבת את {he_list(p)}.")
     if r.get("aroma"):
-        out.append(f"בניחוח ובטעם יש נגיעות של {he_list(r['aroma'][:5])}.")
+        add(1, f"בניחוח ובטעם יש נגיעות של {he_list(r['aroma'][:5])}.")
     if r.get("colors") and not product:
-        out.append(f"התפרחות שלו בגוונים של {he_list(r['colors'])}.")
+        add(2, f"התפרחות שלו בגוונים של {he_list(r['colors'])}.")
     if r.get("terpenes"):
         t = r["terpenes"]
-        if "terpenes" not in said_before:
-            out.append("טרפנים הם החומרים שנותנים לכל זן את הריח והטעם שלו.")
-            said_before.add("terpenes")
-        out.append(f"הטרפנים הבולטים בו: {he_list(t)}." if not product else f"הטרפנים: {he_list(t)}.")
+        add(3, "טרפנים הם החומרים שנותנים לכל זן את הריח והטעם שלו.", "terpenes")
+        add(1, f"הטרפנים הבולטים בו: {he_list(t)}." if not product else f"הטרפנים: {he_list(t)}.")
         notes = [f"{x} מוכר ב{TERPENES[x]}" for x in t[:2]]
-        out.append(notes[0] + (f", ו-{notes[1]}." if len(notes) > 1 else "."))
+        add(2, notes[0] + (f", ו-{notes[1]}." if len(notes) > 1 else "."))
     return out
 
 
 SHORT_FROM = 13      # this many photos or more: one short sentence per photo, no chapter cards
 
 
-def compose_short(reads: list[dict], title: str = "") -> str:
+def compose_short(reads: list[dict], title: str = "", intro_text: str = "", outro_text: str = "") -> str:
     """Many photos (a series of strain cards): a quick film, one sentence per photo — its name and type."""
     lines: list[str] = [f"# {title}"] if title else []
     named = [r for r in reads if r["title"]]
@@ -425,6 +427,8 @@ def compose_short(reads: list[dict], title: str = "") -> str:
     intro = [f"{title}." if title else "", f"{len(named)} זנים, אחד אחרי השני." if len(named) >= 2 else ""]
     if len(kinds) >= 2:
         intro.append(f"ליד כל שם מופיע הסוג: {he_list([KINDS[k] for k in kinds])}.")
+    if intro_text:
+        intro = [intro_text]
     lines += ["[תמונה: " + "; ".join(r["path"] for r in reads[:4]) + "]", " ".join(x for x in intro if x), ""]
     for r in reads:
         name = r["title"]
@@ -432,16 +436,19 @@ def compose_short(reads: list[dict], title: str = "") -> str:
             continue
         line = f"{name}, {KINDS[r['kind']]}." if r.get("kind") else f"{name}."
         lines += [f"[תמונה: {r['path']}]", line, ""]
+    if outro_text:
+        lines += ["[תמונה: " + "; ".join(r["path"] for r in reads[-4:]) + "]", outro_text, ""]
     if title:
         lines.append(f"# {title}")
     return "\n".join(lines).strip() + "\n"
 
 
-def compose(reads: list[dict], title: str = "") -> str:
+def compose(reads: list[dict], title: str = "", detail: str | None = None, level: int = 3,
+            intro_text: str = "", outro_text: str = "") -> str:
     """One chapter per photo: its name as the chapter card, then an explanation of the strain or product.
-    Many photos make a short film instead: see compose_short."""
-    if len(reads) >= SHORT_FROM:
-        return compose_short(reads, title)
+    Many photos (or detail="short") make a short film instead: see compose_short."""
+    if detail == "short" or (detail is None and len(reads) >= SHORT_FROM):
+        return compose_short(reads, title, intro_text, outro_text)
     names = list(dict.fromkeys(r["title"] for r in reads if r["title"]))
     said: set = set()
     lines: list[str] = []
@@ -456,20 +463,61 @@ def compose(reads: list[dict], title: str = "") -> str:
             intro.append(f"בסרט הזה: {he_list(names[:6])}.")
         elif not title:
             intro.append("סיור קצר בין הזנים והמוצרים.")
+        if intro_text:
+            intro = [intro_text]
         lines += [f"[תמונה: {reads[0]['path']}]", " ".join(x for x in intro if x), ""]
     for r in pairs:
         if r["title"]:
             lines.append(f"# {r['title']}")
         lines.append(f"[תמונה: {r['path']}]")
-        said_now = explain(r, said)
+        said_now = explain(r, said, level)
         lines.append(" ".join(said_now) if said_now else "כאן אפשר לכתוב כמה מילים על הזן או המוצר.")
         lines.append("")
+    if outro_text:
+        lines += ["[תמונה: " + "; ".join(r["path"] for r in reads[-4:]) + "]", outro_text, ""]
     if title:
         lines.append(f"# {title}")
     return "\n".join(lines).strip() + "\n"
 
 
-def write_script(photos: list[str], title: str = "", emit=lambda e: None) -> str:
+def plan(reads: list[dict], title: str = "", idea: str = "") -> tuple[str, dict]:
+    """The script and the film settings for photos and a short idea ("סרטון של דקה לטיקטוק, רק שמות").
+
+    With a length: the full format (a chapter and an explanation per photo) when there is time for it,
+    with fewer explanations as needed; else the short format (a sentence per photo). The narration speed
+    is fitted to the length when the film is built (target_s)."""
+    from .idea import parse_idea
+    from .script import estimate, parse
+
+    want = parse_idea(idea)
+    title = want.get("title") or title
+    intro, outro = want.get("intro", ""), want.get("outro", "")
+    target = want.get("target_s")
+    detail = want.get("detail")
+    named = max(1, sum(1 for r in reads if r["title"]))
+    if detail is None and target:
+        detail = "short" if target / named < 6 else "full"
+
+    def length(text: str) -> float:
+        return estimate(parse(text, title))["film_s"]
+
+    text = compose(reads, title, detail, 3, intro, outro)
+    if target and detail != "short" and length(text) > target * 1.1:
+        for level in (2, 1, 0):
+            text = compose(reads, title, "full", level, intro, outro)
+            if length(text) <= target * 1.1:
+                break
+        else:
+            if want.get("detail") != "full" and length(text) > target * 1.3:
+                text = compose(reads, title, "short", 3, intro, outro)
+    settings = {k: want[k] for k in ("target_s", "vertical", "music", "subtitles") if k in want}
+    if want.get("title"):
+        settings["title"] = want["title"]
+    settings["film_s"] = round(length(text))
+    return text, settings
+
+
+def write_script(photos: list[str], title: str = "", emit=lambda e: None, idea: str = "") -> tuple[str, dict]:
     from .assets import asset_dir
 
     t0 = time.time()
@@ -480,7 +528,7 @@ def write_script(photos: list[str], title: str = "", emit=lambda e: None) -> str
         emit({"event": "progress", "i": i, "n": len(photos), "elapsed": time.time() - t0})
         reads.append(reader.read(p))
     emit({"event": "progress", "i": len(photos), "n": len(photos), "elapsed": time.time() - t0})
-    return compose(reads, title)
+    return plan(reads, title, idea)
 
 
 def main(argv: list[str]) -> int:
@@ -493,9 +541,9 @@ def main(argv: list[str]) -> int:
 
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-        text = write_script(job["photos"], job.get("title", ""), emit)
+        text, settings = write_script(job["photos"], job.get("title", ""), emit, job.get("idea", ""))
         Path(job["out"]).write_text(text, encoding="utf-8")
-        emit({"event": "done", "out": job["out"]})
+        emit({"event": "done", "out": job["out"], "settings": settings})
         return 0
     except Exception as e:  # noqa: BLE001
         emit({"event": "error", "message": f"{type(e).__name__}: {e}"})

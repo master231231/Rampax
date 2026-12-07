@@ -584,4 +584,17 @@ HE = {
         "המלל מוכן בתיבת התסריט. עבור עליו, תקן מה שצריך ולחץ \"בנה\".",
     "The narration was written from your photos.": "המלל נכתב מהתמונות שלך.",
     "Writing the narration failed: {e}": "כתיבת המלל נכשלה: {e}",
+    "Film from photos and an idea": "סרט מתמונות ורעיון",
+    "Choose photos, write the idea in a sentence or two, and press the button. The computer writes the narration from what is printed on the photos and builds the film. Say the length, the format, the music and how much to explain, and add \"opening:\" or \"ending:\" for lines of your own.":
+        "בוחרים תמונות, כותבים את הרעיון במשפט או שניים ולוחצים על הכפתור. המחשב כותב את הקריינות ממה שכתוב על התמונות ובונה את הסרט. אפשר לכתוב אורך, פורמט, מוזיקה וכמה להסביר, ולהוסיף „פתיחה:” או „סיום:” עם משפט משלך.",
+    "e.g. A one-minute TikTok video about the strains, just names and type, energetic music. opening: The leading strains of California 2026.":
+        "למשל: סרטון של דקה לטיקטוק על הזנים, רק שמות וסוג, מוזיקה אנרגטית. פתיחה: הזנים המובילים של קליפורניה 2026.",
+    "Make the film": "צור את הסרט",
+    "Writes the narration from your photos and the idea, then builds the film.": "כותב את הקריינות מהתמונות ומהרעיון, ואז בונה את הסרט.",
+    "First download the documentary tools (the button above).": "קודם צריך להוריד את כלי הסרט (הכפתור למעלה).",
+    "Replace the current script with a new one written from the photos and the idea?": "להחליף את התסריט הנוכחי בתסריט חדש מהתמונות ומהרעיון?",
+    "Writing the narration…": "כותב את הקריינות…",
+    "The narration is written. Building the film…": "הקריינות נכתבה. בונה את הסרט…",
+    "The film is ready. To change something, edit the idea or the script and press the button again.": "הסרט מוכן. כדי לשנות משהו, עורכים את הרעיון או את התסריט ולוחצים שוב.",
+    "length set by the idea: {t} (the narration speed is fitted)": "אורך לפי הרעיון: {t} (מהירות הקריינות מותאמת)",
 }

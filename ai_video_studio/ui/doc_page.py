@@ -165,6 +165,33 @@ class DocPage(QWidget):
         sl.addWidget(self.dl_bar)
         main.addWidget(self.setup_card)
 
+        # ------------------------------------------------------------ idea → film, in one click
+        ic = card()
+        il = QVBoxLayout(ic)
+        il.setContentsMargins(16, 14, 16, 14)
+        il.setSpacing(8)
+        il.addWidget(label(tr("Film from photos and an idea"), "CardTitle"))
+        il.addWidget(label(tr("Choose photos, write the idea in a sentence or two, and press the button. The "
+                              "computer writes the narration from what is printed on the photos and builds the "
+                              "film. Say the length, the format, the music and how much to explain, and add "
+                              "\"opening:\" or \"ending:\" for lines of your own."), "Muted", wrap=True))
+        self.idea = QPlainTextEdit()
+        self.idea.setPlaceholderText(tr("e.g. A one-minute TikTok video about the strains, just names and type, "
+                                        "energetic music. opening: The leading strains of California 2026."))
+        self.idea.setFixedHeight(64)
+        self.idea.setPlainText(str(self._qs_get("idea")))
+        self.idea.textChanged.connect(lambda: (self._qs_set("idea", self.idea.toPlainText()), self._est_timer.start(400)))
+        il.addWidget(self.idea)
+        ir = QHBoxLayout()
+        self.idea_btn = button(tr("Make the film"), "film", "Primary")
+        self.idea_btn.setToolTip(tr("Writes the narration from your photos and the idea, then builds the film."))
+        self.idea_btn.clicked.connect(self._make_from_idea)
+        ir.addWidget(self.idea_btn)
+        self.idea_lbl = label("", "Small", wrap=True)
+        ir.addWidget(self.idea_lbl, 1)
+        il.addLayout(ir)
+        main.addWidget(ic)
+
         sc = card()
         scl = QVBoxLayout(sc)
         scl.setContentsMargins(16, 14, 16, 14)
@@ -362,6 +389,7 @@ class DocPage(QWidget):
         ready = doc_ready()
         self.setup_card.setVisible(not ready)
         self.build_btn.setEnabled(ready and self.proc is None and self.auto_proc is None)
+        self.idea_btn.setEnabled(ready and self.proc is None and self.auto_proc is None)
         if not ready and not self.dl.busy("doc"):
             miss = ", ".join(tr(a["name"]) for a in missing_assets())
             self.dl_status.setText(tr("Missing: ") + miss)
@@ -444,6 +472,61 @@ class DocPage(QWidget):
                 return True
         return super().eventFilter(obj, e)
 
+    def _qs_get(self, key: str):
+        from PySide6.QtCore import QSettings
+
+        return QSettings("AI-Video-Studio", "documentary").value(key, "") or ""
+
+    def _qs_set(self, key: str, value):
+        from PySide6.QtCore import QSettings
+
+        QSettings("AI-Video-Studio", "documentary").setValue(key, value)
+
+    def _want(self) -> dict:
+        from ..doc.idea import parse_idea
+
+        return parse_idea(self.idea.toPlainText())
+
+    def _make_from_idea(self):
+        """Photos + idea → script → film, in one go."""
+        if self.busy() or self.auto_proc is not None:
+            return
+        if not doc_ready():
+            self.toast.emit(tr("First download the documentary tools (the button above)."), "warning")
+            return
+        if not self.photos:
+            files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for the film"), "",
+                                                    tr("Images") + " (*.jpg *.jpeg *.png *.webp *.bmp)")
+            if not files:
+                return
+            self._set_film_photos(files)
+            if not self.photos:
+                return
+        if self.script.toPlainText().strip() and QMessageBox.question(
+                self, tr("Make the film"),
+                tr("Replace the current script with a new one written from the photos and the idea?")) != QMessageBox.Yes:
+            return
+        self._then_build = True
+        self.idea_lbl.setText(tr("Writing the narration…"))
+        self._auto_write(ask=False, confirmed=True)
+
+    def _apply_settings(self, st: dict):
+        """The film settings the idea asked for: title, format, music, captions."""
+        if st.get("title"):
+            self.title.setText(st["title"])
+        if "vertical" in st:
+            cur = self.res_cb.currentData() or "1080p"
+            q = "720p" if "720" in cur else "1080p"
+            i = self.res_cb.findData(("vertical-" + q) if st["vertical"] else q)
+            if i >= 0:
+                self.res_cb.setCurrentIndex(i)
+        if st.get("music"):
+            i = self.music_cb.findData(st["music"])
+            if i >= 0:
+                self.music_cb.setCurrentIndex(i)
+        if "subtitles" in st:
+            self.subs.setChecked(bool(st["subtitles"]))
+
     # ------------------------------------------------------------------ narration from photos
     def _auto_write(self, ask: bool = True, confirmed: bool = False):
         if self.auto_proc is not None or self.busy() or not self.photos:
@@ -466,7 +549,8 @@ class DocPage(QWidget):
             return
         work = documentaries_dir() / ".narration"
         work.mkdir(parents=True, exist_ok=True)
-        job = {"photos": list(self.photos), "title": self.title.text().strip(), "out": str(work / "script.txt")}
+        job = {"photos": list(self.photos), "title": self.title.text().strip(), "idea": self.idea.toPlainText(),
+               "out": str(work / "script.txt")}
         (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
         from ..core.paths import python_exe
 
@@ -475,7 +559,7 @@ class DocPage(QWidget):
         p.setArguments(["-u", "-m", "ai_video_studio.doc.autoscript", str(work / "job.json")])
         p.setWorkingDirectory(str(Path(__file__).resolve().parents[2]))
         p.setProcessChannelMode(QProcess.SeparateChannels)
-        self._abuf, self._aout, self._aerr = "", "", ""
+        self._abuf, self._aout, self._aerr, self._asettings = "", "", "", {}
         p.readyReadStandardOutput.connect(self._auto_read)
         p.finished.connect(self._auto_finished)
         self.auto_proc = p
@@ -500,6 +584,7 @@ class DocPage(QWidget):
                     self.auto_lbl.setText(tr("Writing the Hebrew text…"))
             elif e.get("event") == "done":
                 self._aout = e["out"]
+                self._asettings = e.get("settings") or {}
             elif e.get("event") == "error":
                 self._aerr = e.get("message", "")
 
@@ -508,14 +593,23 @@ class DocPage(QWidget):
         self.auto_proc = None
         self.auto_btn.setEnabled(True)
         self.refresh()
+        then_build, self._then_build = getattr(self, "_then_build", False), False
         if self._aout and Path(self._aout).exists():
+            self._apply_settings(self._asettings)
             self.script.setPlainText(Path(self._aout).read_text(encoding="utf-8"))
+            if then_build:
+                self.auto_lbl.setText(tr("The narration is ready in the script box. Check it and fix anything, then "
+                                         "press Build."))
+                self.idea_lbl.setText(tr("The narration is written. Building the film…"))
+                self.build()
+                return
             self.auto_lbl.setText(tr("The narration is ready in the script box. Check it and fix anything, then "
                                      "press Build."))
             self.toast.emit(tr("The narration was written from your photos."), "success")
         else:
             self.auto_lbl.setText(tr("Writing the narration failed: {e}").format(
                 e=(self._aerr or str(code))[:200]))
+            self.idea_lbl.setText(self.auto_lbl.text())
 
     def _add_photos(self):
         files, _ = QFileDialog.getOpenFileNames(self, tr("Choose photos for these scenes"), "",
@@ -567,8 +661,12 @@ class DocPage(QWidget):
         if self.photos:                       # no pictures to generate for scenes that show the user's photos
             gen = sum(1 for x in sc.shots if x.visual and not _is_photo_line(x.visual))
             e["build_s"] -= (len(sc.shots) - gen) * (25 if cpu else 2)
-        self.est_lbl.setText(tr("{w} words · {n} scenes · film ≈ {f} · build ≈ {b}").format(
-            w=e["words"], n=e["shots"], f=fmt_duration(e["film_s"]), b=fmt_duration(e["build_s"])))
+        txt = tr("{w} words · {n} scenes · film ≈ {f} · build ≈ {b}").format(
+            w=e["words"], n=e["shots"], f=fmt_duration(e["film_s"]), b=fmt_duration(e["build_s"]))
+        tgt = self._want().get("target_s")
+        if tgt:
+            txt += " · " + tr("length set by the idea: {t} (the narration speed is fitted)").format(t=fmt_duration(tgt))
+        self.est_lbl.setText(txt)
 
     def _cpu(self) -> bool:
         if not hasattr(self, "_gpu"):
@@ -633,7 +731,7 @@ class DocPage(QWidget):
                 "resolution": self.res_cb.currentData(), "music": self.music_cb.currentData(),
                 "music_file": self.music_file, "music_volume": self.vol.value() / 100,
                 "subject": self.subject.text().strip(), "photos": list(self.photos),
-                "motion": self.motion_cb.currentData(),
+                "motion": self.motion_cb.currentData(), "target_s": self._want().get("target_s") or 0,
                 "voice_speed": self.speed.value() / 100, "subtitles": self.subs.isChecked(), "seed": 11,
                 "file_name": _safe(title) if title else "film"}
         pj = self.folder / "project.json"
@@ -710,6 +808,9 @@ class DocPage(QWidget):
             self.thumb.hide()
             self.player.load(self._result["video"])
             self.toast.emit(tr("The film is ready — saved in the Documentaries folder."), "success")
+            if self.idea_lbl.text():
+                self.idea_lbl.setText(tr("The film is ready. To change something, edit the idea or the script "
+                                         "and press the button again."))
         elif getattr(self, "_cancelled", False):
             self.stage_lbl.setText(tr("Stopped"))
             self.msg_lbl.setText(tr("Finished scenes were kept. Press Build again to continue."))

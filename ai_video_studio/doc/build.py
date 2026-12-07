@@ -151,14 +151,35 @@ def run(proj: dict, folder: Path) -> Path:
 
     tts = None
     speech: dict[int, np.ndarray] = {}
-    for s in sc.shots:
-        prog.stage("narration", s.index, len(sc.shots), s.text[:60])
-        p = folder / "audio" / f"n{s.index:04d}_{_h(s.text, speed)}.wav"
-        if not p.exists():
-            tts = tts or HebrewTTS()
-            write_wav(p, tts.synth(s.text, speed), tts.sr)
-        a, sr = read_wav(p)
-        speech[s.index] = resample(a, sr, SR)
+
+    def narrate(speed: float):
+        nonlocal tts
+        for s in sc.shots:
+            prog.stage("narration", s.index, len(sc.shots), s.text[:60])
+            p = folder / "audio" / f"n{s.index:04d}_{_h(s.text, speed)}.wav"
+            if not p.exists():
+                tts = tts or HebrewTTS()
+                write_wav(p, tts.synth(s.text, speed), tts.sr)
+            a, sr = read_wav(p)
+            speech[s.index] = resample(a, sr, SR)
+
+    narrate(speed)
+    # a film with a set length ("a one-minute film"): the narration speed is fitted to it, within what
+    # still sounds natural; the rest of the timeline (cards, pauses) is fixed
+    target = float(proj.get("target_s") or 0)
+    if target > 0:
+        n_cards = sum(1 for i in sc.items if isinstance(i, Card))
+        fixed = 5.0 + 3.6 * max(0, n_cards - 1) + len(sc.shots) * (LEAD + TAIL) - XFADE * (len(sc.items) - 1)
+        for _ in range(2):
+            talk = sum(len(a) for a in speech.values()) / SR
+            if abs(fixed + talk - target) <= target * 0.03:
+                break
+            new = max(0.85, min(1.3, speed * talk / max(1.0, target - fixed)))
+            if abs(new - speed) < 0.01:
+                break
+            speed = round(new, 3)
+            narrate(speed)
+        emit({"event": "info", "voice_speed": speed, "film_s": round(fixed + sum(len(a) for a in speech.values()) / SR, 1)})
     tts = None
 
     # ---------------------------------------------------------------- 2. image prompts

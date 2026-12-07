@@ -384,3 +384,26 @@ def test_narration_from_many_photos_is_short_and_uses_file_names():
     text = compose(reads, "Top")
     assert "# Strain" not in text and "Strain 1, אינדיקה." in text and "Strain 2, היבריד." in text
     assert f"{SHORT_FROM} זנים" in text and "[תמונה: /p/0.png; /p/1.png; /p/2.png; /p/3.png]" in text
+
+
+def test_film_idea_is_understood_and_fitted_to_the_length():
+    from ai_video_studio.doc.autoscript import facts, plan
+    from ai_video_studio.doc.idea import parse_idea
+
+    w = parse_idea("סרטון של דקה לטיקטוק על הזנים, רק שמות וסוג, מוזיקה אנרגטית.\n"
+                   "פתיחה: הזנים המובילים של קליפורניה 2026.")
+    assert w == {"intro": "הזנים המובילים של קליפורניה 2026.", "target_s": 60.0, "vertical": True,
+                 "music": "epic", "detail": "short"}
+    assert parse_idea("סרט של 2 דקות ליוטיוב עם הסבר על כל זן, מוזיקה רגועה") == {
+        "target_s": 120.0, "vertical": False, "music": "calm", "detail": "full"}
+    assert parse_idea("דקה וחצי, בלי כתוביות")["target_s"] == 90.0
+    assert parse_idea("30 שניות לרילס, כותרת: Top 30") == {"title": "Top 30", "target_s": 30.0, "vertical": True}
+    assert parse_idea("") == {} and parse_idea("סרט על הזנים") == {}
+
+    rich = facts("RS11 HYBRID Genetics Pink Guava x Sunset Sherbet Terpenes Caryophyllene Limonene Humulene")
+    reads = [{"path": f"/p/{i}.png", "title": f"Strain {i}", **rich} for i in range(4)]
+    full, _ = plan(reads, "", "סרט של 3 דקות עם הסבר מפורט")
+    short, st = plan(reads, "", "סרטון של 30 שניות. סיום: תודה שצפיתם.")
+    assert "היבריד הוא הכלאה" in full and "# Strain 1" in full
+    assert len(short) < len(full) and "תודה שצפיתם." in short and st["target_s"] == 30.0
+    assert st["film_s"] <= 30 * 1.3
