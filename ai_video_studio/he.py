@@ -49,6 +49,11 @@ HE = {
     "{m} does not use a negative prompt.": "{m} לא משתמש בפרומפט שלילי.",
     "{n} chars": "{n} תווים",
     "Generate Video": "צור וידאו",
+    "Very long description": "תיאור ארוך מאוד",
+    "This model makes ONE short clip of a few seconds, without sound, narration or on-screen text. A long script (several scenes, minutes, narration, music) can't be made in one go: describe one shot in 1–3 sentences, generate each scene separately, then join the clips in a video editor such as Clipchamp.\n\nOnly the beginning of a long description is used. Generate anyway?":
+        "המודל יוצר קליפ אחד קצר של כמה שניות, בלי קול, בלי קריינות ובלי כתוביות. תסריט ארוך (כמה סצנות, דקות, קריינות, מוזיקה) אי אפשר ליצור בבת אחת: מתארים שוט אחד ב־1–3 משפטים, יוצרים כל סצנה בנפרד, ואז מחברים את הקליפים בתוכנת עריכה כמו Clipchamp.\n\nמתיאור ארוך המודל משתמש רק בהתחלה. ליצור בכל זאת?",
+    "Started. Progress is shown above the description.": "היצירה התחילה. ההתקדמות מוצגת מעל תיבת התיאור.",
+    "Added to the queue ({n} waiting).": "נוסף לתור ({n} ממתינים).",
     "Generate the video (Ctrl+Enter)": "צור את הסרטון (Ctrl+Enter)",
     "Drop a reference image\nor click to browse": "גרור לכאן תמונת מקור\nאו לחץ לבחירת קובץ",
     "Choose reference image": "בחר תמונת מקור",

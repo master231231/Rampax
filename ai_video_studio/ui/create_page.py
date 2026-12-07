@@ -538,6 +538,17 @@ class CreatePage(QWidget):
         if not req:
             return
         spec = self.spec
+        if len(self.prompt.toPlainText().strip()) > 600:
+            box = QMessageBox(QMessageBox.Warning, tr("Very long description"),
+                              tr("This model makes ONE short clip of a few seconds, without sound, narration or "
+                                 "on-screen text. A long script (several scenes, minutes, narration, music) can't be "
+                                 "made in one go: describe one shot in 1–3 sentences, generate each scene "
+                                 "separately, then join the clips in a video editor such as Clipchamp.\n\n"
+                                 "Only the beginning of a long description is used. Generate anyway?"), parent=self)
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.No)
+            if box.exec() != QMessageBox.Yes:
+                return
         if self._cpu_only and req["width"] * req["height"] > 500 * 300 and not getattr(self, "_cpu_warned", False):
             self._cpu_warned = True
             if QMessageBox.question(self, tr("Rendering on CPU"),
@@ -548,6 +559,9 @@ class CreatePage(QWidget):
         if not self.active_job or self.jobs.jobs[self.active_job].status in ("done", "failed", "cancelled"):
             self.active_job = jid
         self._job_changed(jid)
+        busy = sum(1 for j in self.jobs.jobs.values() if j.status in ("running", "queued", "paused"))
+        self.toast.emit(tr("Started. Progress is shown above the description.") if busy <= 1
+                        else tr("Added to the queue ({n} waiting).").format(n=busy - 1), "info")
         s = Settings.load()
         s.default_model = spec.id
         s.save()
