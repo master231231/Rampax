@@ -67,7 +67,7 @@ def _layout(src_size: tuple[int, int], size: tuple[int, int]):
     # leave the bottom free for the captions; the frame is 1.2× the screen, so the margins are generous
     s = min(W * 0.94 / sw, H * 0.74 / sh)
     w, h = int(sw * s), int(sh * s)
-    return ((W - w) // 2, int(H * 0.10), w, h)
+    return ((W - w) // 2, max(int(H * 0.10), (H - h) // 2 - int(H * 0.06)), w, h)
 
 
 def place(img: Image.Image, size: tuple[int, int]) -> Image.Image:

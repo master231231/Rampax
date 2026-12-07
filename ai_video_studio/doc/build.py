@@ -41,7 +41,8 @@ SR = 44100
 FPS = 25
 XFADE = 0.5
 LEAD, TAIL = 0.3, 0.65
-RES = {"720p": (1280, 720), "1080p": (1920, 1080)}
+RES = {"720p": (1280, 720), "1080p": (1920, 1080),
+       "vertical-720p": (720, 1280), "vertical-1080p": (1080, 1920)}   # 9:16 for phones (Reels, TikTok)
 IMG = (768, 432)
 
 # overall progress weights per stage (CPU-typical)
@@ -136,6 +137,7 @@ def run(proj: dict, folder: Path) -> Path:
     if proj.get("motion") in ("ai_chapters", "ai_all"):
         WEIGHTS.update({"images": 0.2, "animate": 0.6, "render": 0.09})
     W, H = RES.get(proj.get("resolution", "720p"), RES["720p"])
+    IMG = (432, 768) if H > W else (768, 432)
     speed = float(proj.get("voice_speed", 1.0))
     sc = parse(proj.get("script", ""), proj.get("title", ""))
     if not sc.shots:
@@ -271,6 +273,7 @@ def run(proj: dict, folder: Path) -> Path:
         holder.clear()
         gc.collect()
     if motion_mode in ("ai_chapters", "ai_all"):
+        proj["aspect"] = "9:16" if H > W else "16:9"
         clips = animate(sc, images, proj, folder, prog)
 
     # ---------------------------------------------------------------- 4. timeline
@@ -292,7 +295,7 @@ def run(proj: dict, folder: Path) -> Path:
             seg = Seg("shot", t, dur, shot=item.index, image=images[item.index], speech=sp,
                       motion=motions[item.index % len(motions)])
             if proj.get("subtitles", True):
-                parts = split_caption(item.text)
+                parts = split_caption(item.text, 84 if W > H else 60)
                 total = sum(len(p) for p in parts)
                 c0 = LEAD
                 for p in parts:
@@ -435,7 +438,7 @@ def animate(sc, images: dict, proj: dict, folder: Path, prog: Progress) -> dict[
             emit({"event": "image", "i": idx, "path": pic, "seconds": 0, "avg": None})
             req = {"job_id": f"doc{idx:04d}{_h(dst.name)[:6]}", "model_id": model_id, "mode": "i2v",
                    "prompt": prompt, "user_prompt": "documentary scene", "negative_prompt": st.default_negative_prompt,
-                   "image_path": pic, "aspect": "16:9", "resolution": res, "num_frames": frames, "steps": steps,
+                   "image_path": pic, "aspect": proj.get("aspect", "16:9"), "resolution": res, "num_frames": frames, "steps": steps,
                    "seed": 7 + idx, "memory_mode": st.memory_mode, "precision": st.precision,
                    "vae_tiling": st.vae_tiling, "crf": 14, "output_dir": str(cdir / "work"), "translate": False}
             eng.send({"cmd": "generate", "request": req})

@@ -284,6 +284,9 @@ class DocPage(QWidget):
         self.res_cb = QComboBox()
         self.res_cb.addItem("720p", "720p")
         self.res_cb.addItem("1080p", "1080p")
+        self.res_cb.addItem(tr("Vertical 9:16 · 720p"), "vertical-720p")
+        self.res_cb.addItem(tr("Vertical 9:16 · 1080p"), "vertical-1080p")
+        self.res_cb.setToolTip(tr("Vertical 9:16 is for phones: Reels, TikTok, Stories."))
         f.addRow(label(tr("Resolution"), "Muted"), self.res_cb)
         self.music_cb = QComboBox()
         for k, n in [("wonder", "Wonder"), ("mystery", "Mystery"), ("epic", "Epic"), ("calm", "Calm"),

@@ -59,7 +59,7 @@ def draw_centered(d: ImageDraw.ImageDraw, cx: float, y: float, line: str, f, fil
 
 def caption(text: str, W: int, H: int) -> Image.Image:
     """Transparent caption image (W×H) with the text near the bottom on a soft dark band."""
-    size = max(22, int(H * 0.046))
+    size = max(22, int(min(W, H) * 0.046))
     f = font(size)
     lines = wrap(text, f, W * 0.82)[:3]
     lh = int(size * 1.35)
@@ -72,7 +72,8 @@ def caption(text: str, W: int, H: int) -> Image.Image:
     x0, x1 = W / 2 - widest / 2 - pad, W / 2 + widest / 2 + pad
     bd.rounded_rectangle((x0, 20, x1, 20 + box_h), radius=int(size * 0.5), fill=(0, 0, 0, 150))
     band = band.filter(ImageFilter.GaussianBlur(1.2))
-    y_top = H - int(H * 0.07) - box_h
+    # on a vertical (phone) video, keep the captions above the apps' buttons at the bottom
+    y_top = H - int(H * (0.07 if W >= H else 0.2)) - box_h
     img.alpha_composite(band, (0, y_top - 20))
     d = ImageDraw.Draw(img)
     for i, l in enumerate(lines):
