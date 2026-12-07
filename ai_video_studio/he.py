@@ -74,6 +74,21 @@ HE = {
     "Choose photos for the film": "בחר תמונות לסרט",
     "{n} photos, shown in order of their file names. The narration is spread over them from start to end.":
         "{n} תמונות, לפי הסדר של שמות הקבצים. הקריינות מתחלקת עליהן מההתחלה עד הסוף.",
+    "Motion": "תנועה",
+    "3D depth motion (recommended)": "תנועת עומק תלת־ממדית (מומלץ)",
+    "Simple camera move": "תנועת מצלמה פשוטה",
+    "Real AI video: first scene of each chapter (slow)": "וידאו AI אמיתי: סצנה ראשונה בכל פרק (איטי)",
+    "Real AI video: every scene (very slow)": "וידאו AI אמיתי: כל הסצנות (איטי מאוד)",
+    "3D depth motion: the computer measures what is near and far in each picture, and the camera moves through it like a real shot. Seconds per picture.\n\nReal AI video: the video model animates the picture itself (leaves move, light changes). Without a graphics card this takes about an hour or more per scene, so use it for a few scenes. Needs the video model with image-to-video.":
+        "תנועת עומק תלת־ממדית: המחשב מודד מה קרוב ומה רחוק בכל תמונה, והמצלמה נעה בתוכה כמו בצילום אמיתי. כמה שניות לתמונה.\n\nוידאו AI אמיתי: מודל הווידאו מנפיש את התמונה עצמה (עלים זזים, אור משתנה). בלי כרטיס מסך זה לוקח בערך שעה או יותר לכל סצנה, אז כדאי להשתמש בזה לכמה סצנות בלבד. צריך את מודל הווידאו עם תמונה ← וידאו.",
+    "Real AI video": "וידאו AI אמיתי",
+    "Real AI video needs Wan 2.1 1.3B with image-to-video. Install it on the Models page, or choose 3D depth motion.":
+        "וידאו AI אמיתי צריך את Wan 2.1 1.3B עם תמונה ← וידאו. אפשר להתקין אותו בעמוד \"מודלים\", או לבחור תנועת עומק תלת־ממדית.",
+    "This computer has no graphics card, so each AI scene takes about an hour or more. {n} scenes ≈ {t}. You can stop at any time: finished scenes are kept and the next build continues. Start?":
+        "במחשב הזה אין כרטיס מסך, אז כל סצנת AI לוקחת בערך שעה או יותר. {n} סצנות ≈ {t}. אפשר לעצור בכל רגע: סצנות שהסתיימו נשמרות, והבנייה הבאה ממשיכה מאותו מקום. להתחיל?",
+    "Animating a scene failed: {e}": "הנפשת סצנה נכשלה: {e}",
+    "Measuring depth in the pictures": "מודד עומק בתמונות",
+    "Animating scenes with AI": "מנפיש סצנות עם AI",
     "Very long description": "תיאור ארוך מאוד",
     "This model makes ONE short clip of a few seconds, without sound, narration or on-screen text. A long script (several scenes, minutes, narration, music) can't be made in one go: describe one shot in 1–3 sentences, generate each scene separately, then join the clips in a video editor such as Clipchamp.\n\nOnly the beginning of a long description is used. Generate anyway?":
         "המודל יוצר קליפ אחד קצר של כמה שניות, בלי קול, בלי קריינות ובלי כתוביות. תסריט ארוך (כמה סצנות, דקות, קריינות, מוזיקה) אי אפשר ליצור בבת אחת: מתארים שוט אחד ב־1–3 משפטים, יוצרים כל סצנה בנפרד, ואז מחברים את הקליפים בתוכנת עריכה כמו Clipchamp.\n\nמתיאור ארוך המודל משתמש רק בהתחלה. ליצור בכל זאת?",
@@ -547,6 +562,7 @@ HE = {
     "This usually means the computer ran out of memory. Close other programs and try again.": "בדרך כלל זה אומר שנגמר הזיכרון. סגור תוכנות אחרות ונסה שוב.",
     "A documentary is being built. Quit and stop it? Finished scenes are kept.": "סרט דוקומנטרי בבנייה. לצאת ולעצור? סצנות שכבר נוצרו נשמרות.",
     "Phonikud (Hebrew vowel marks)": "Phonikud (ניקוד עברי)",
+    "Depth Anything V2 Small (3D depth motion)": "Depth Anything V2 Small (תנועת עומק תלת־ממדית)",
     "Phonikud tokenizer (DictaBERT)": "מפרק המילים של Phonikud (DictaBERT)",
     "Hebrew voice “Shaul” (VITS)": "קול עברי „שאול” (VITS)",
     "LCM Dreamshaper v7 (scene images)": "LCM Dreamshaper v7 (תמונות סצנות)",

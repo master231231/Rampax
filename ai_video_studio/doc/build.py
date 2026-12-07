@@ -20,6 +20,7 @@ import hashlib  # noqa: E402
 import json  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
+import re  # noqa: E402
 import time  # noqa: E402
 import traceback  # noqa: E402
 import wave  # noqa: E402
@@ -44,7 +45,8 @@ RES = {"720p": (1280, 720), "1080p": (1920, 1080)}
 IMG = (768, 432)
 
 # overall progress weights per stage (CPU-typical)
-WEIGHTS = {"narration": 0.05, "prompts": 0.02, "images": 0.68, "music": 0.02, "render": 0.23}
+WEIGHTS = {"narration": 0.05, "prompts": 0.02, "images": 0.66, "depth": 0.02, "animate": 0.0, "music": 0.02,
+           "render": 0.23}
 
 
 def emit(evt: dict) -> None:
@@ -131,6 +133,8 @@ def run(proj: dict, folder: Path) -> Path:
     from .script import Card, Shot, parse
 
     prog = Progress()
+    if proj.get("motion") in ("ai_chapters", "ai_all"):
+        WEIGHTS.update({"images": 0.2, "animate": 0.6, "render": 0.09})
     W, H = RES.get(proj.get("resolution", "720p"), RES["720p"])
     speed = float(proj.get("voice_speed", 1.0))
     sc = parse(proj.get("script", ""), proj.get("title", ""))
@@ -249,6 +253,26 @@ def run(proj: dict, folder: Path) -> Path:
 
     gc.collect()
 
+    # ---------------------------------------------------------------- 3b. moving pictures
+    motion_mode = proj.get("motion", "depth")
+    depth_maps: dict[str, str] = {}
+    clips: dict[int, str] = {}
+    from .assets import asset_dir, asset_installed
+
+    if motion_mode != "kenburns" and asset_installed("depth"):
+        from .parallax import depth_cached
+
+        pics = list(dict.fromkeys(p for v in images.values() for p in (v if isinstance(v, list) else [v])))
+        holder: dict = {}
+        for i, pth in enumerate(pics):
+            prog.stage("depth", i, len(pics))
+            depth_maps[pth] = str(depth_cached(holder, asset_dir("depth"), pth, folder / "depth"))
+        prog.stage("depth", len(pics), len(pics))
+        holder.clear()
+        gc.collect()
+    if motion_mode in ("ai_chapters", "ai_all"):
+        clips = animate(sc, images, proj, folder, prog)
+
     # ---------------------------------------------------------------- 4. timeline
     from .graphics import split_caption
 
@@ -317,7 +341,7 @@ def run(proj: dict, folder: Path) -> Path:
     out = folder / (proj.get("file_name") or "film")
     out = out.with_suffix(".mp4")
     write_srt(out.with_suffix(".srt"), segs)
-    render(segs, total, W, H, audio_p, out, prog)
+    render(segs, total, W, H, audio_p, out, prog, depth_maps, clips)
     return out
 
 
@@ -334,7 +358,101 @@ def write_srt(path: Path, segs: list[Seg]) -> None:
     path.write_text("\n".join(lines), encoding="utf-8-sig")
 
 
-def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path, prog: Progress) -> None:
+def animate(sc, images: dict, proj: dict, folder: Path, prog: Progress) -> dict[int, str]:
+    """Turn scene pictures into short AI video clips with the installed image-to-video model.
+
+    Very slow without a graphics card, so every finished clip is kept: a stopped build continues.
+    One fixed motion prompt is used for every clip, so the text encoder runs only once.
+    """
+    import shutil
+    import threading
+
+    from ..core.models import get_model, installed_modes
+    from ..core.settings import Settings
+    from ..engine.client import EngineProcess
+    from .parallax import MOTION_PROMPT
+
+    model_id = proj.get("animate_model") or "wan21-t2v-1.3b"
+    spec = get_model(model_id)
+    if "i2v" not in installed_modes(spec):
+        raise RuntimeError("animate-model-missing")
+    from .script import Card
+
+    targets: list[int] = []
+    new_chapter = True
+    for item in sc.items:
+        if isinstance(item, Card):
+            new_chapter = True
+        elif proj.get("motion") == "ai_all" or new_chapter:
+            targets.append(item.index)
+            new_chapter = False
+    subject = (proj.get("subject") or "").strip()
+    prompt = (subject + ", " if subject and not re.search(r"[\u0590-\u05ff]", subject) else "") + MOTION_PROMPT
+    st = Settings.load()
+    import torch
+
+    gpu = torch.cuda.is_available() or (getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
+    # without a graphics card: a shorter clip (played forward and back) and fewer steps keep it near an hour
+    frames = int(proj.get("animate_frames", 33 if gpu else 25))
+    steps = int(proj.get("animate_steps", 20 if gpu else 16))
+    res = proj.get("animate_resolution", "Draft")
+    cdir = folder / "clips"
+    cdir.mkdir(parents=True, exist_ok=True)
+    todo = []
+    clips: dict[int, str] = {}
+    for idx in targets:
+        pic = images[idx] if isinstance(images[idx], str) else images[idx][0]
+        h = _h(Path(pic).name, Path(pic).stat().st_size, prompt, frames, steps, res, model_id)
+        dst = cdir / f"c{idx:04d}_{h}.mp4"
+        clips[idx] = str(dst)
+        if not dst.exists():
+            todo.append((idx, pic, dst))
+    if not todo:
+        return clips
+    n = len(todo)
+    state = {"k": 0, "evt": None}
+    done = threading.Event()
+
+    def on_event(e: dict):
+        ev = e.get("event")
+        if ev == "progress" and e.get("total"):
+            frac = (state["k"] + e["step"] / e["total"]) / n
+            prog.stage("animate", int(frac * 1000), 1000,
+                       f"{state['k'] + 1}/{n} · {e['step']}/{e['total']}")
+        elif ev == "status":
+            emit({"event": "status", "stage": "animate", "message": e.get("message", "")})
+        elif ev in ("done", "error", "cancelled", "exited"):
+            state["evt"] = e
+            done.set()
+
+    eng = EngineProcess(on_event, name="doc-animate")
+    eng.start()
+    try:
+        for k, (idx, pic, dst) in enumerate(todo):
+            state["k"], state["evt"] = k, None
+            done.clear()
+            prog.stage("animate", int(k / n * 1000), 1000, f"{k + 1}/{n}")
+            emit({"event": "image", "i": idx, "path": pic, "seconds": 0, "avg": None})
+            req = {"job_id": f"doc{idx:04d}{_h(dst.name)[:6]}", "model_id": model_id, "mode": "i2v",
+                   "prompt": prompt, "user_prompt": "documentary scene", "negative_prompt": st.default_negative_prompt,
+                   "image_path": pic, "aspect": "16:9", "resolution": res, "num_frames": frames, "steps": steps,
+                   "seed": 7 + idx, "memory_mode": st.memory_mode, "precision": st.precision,
+                   "vae_tiling": st.vae_tiling, "crf": 14, "output_dir": str(cdir / "work"), "translate": False}
+            eng.send({"cmd": "generate", "request": req})
+            done.wait()
+            e = state["evt"] or {}
+            if e.get("event") != "done":
+                raise RuntimeError("animate-failed: " + str(e.get("message") or e.get("event")))
+            shutil.move(e["result"]["video_path"], dst)
+    finally:
+        eng.shutdown()
+        shutil.rmtree(cdir / "work", ignore_errors=True)
+    prog.stage("animate", 1000, 1000)
+    return clips
+
+
+def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path, prog: Progress,
+           depth_maps: dict | None = None, clips: dict | None = None) -> None:
     from PIL import Image, ImageOps
 
     from ..core.media import ffmpeg_exe
@@ -361,7 +479,45 @@ def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path
             big_cache[path] = ImageOps.fit(src, (int(W * 1.2), int(H * 1.2)), Image.LANCZOS)
         return big_cache[path]
 
+    depth_maps = depth_maps or {}
+    clips = clips or {}
+    movers: dict = {}
+    clip_cache: dict = {}
+
+    def mover(path: str):
+        if path not in movers:
+            from .parallax import DepthMover, load_depth
+
+            if len(movers) > 4:
+                movers.pop(next(iter(movers)))
+            b = big(path)
+            with Image.open(path) as im:
+                src_size = ImageOps.exif_transpose(im).size
+            movers[path] = DepthMover(b, load_depth(Path(depth_maps[path]), b.size, src_size), W, H)
+        return movers[path]
+
+    def clip_frame(sg: Seg, u: float) -> Image.Image:
+        """An AI clip, played forward and back (it is shorter than the sentence), with a slow push-in."""
+        if sg.shot not in clip_cache:
+            from .parallax import read_clip
+
+            clip_cache.clear()
+            fr = read_clip(Path(clips[sg.shot]))
+            clip_cache[sg.shot] = [ImageOps.fit(Image.fromarray(f), (int(W * 1.1), int(H * 1.1)), Image.BICUBIC)
+                                   for f in fr]
+        fr = clip_cache[sg.shot]
+        n = len(fr)
+        i = int(u * 16) % max(1, 2 * n - 2)          # the clips are 16 frames a second
+        im = fr[i if i < n else 2 * n - 2 - i]
+        bw, bh = im.size
+        z = 1.0 + 0.06 * min(1.0, u / sg.dur)
+        cw, ch = bw / z, bh / z
+        return im.resize((W, H), Image.BILINEAR, box=((bw - cw) / 2, (bh - ch) / 2, (bw + cw) / 2, (bh + ch) / 2))
+
     def moved(path: str, motion: str, u: float, dur: float) -> Image.Image:
+        if path in depth_maps:
+            p = min(1.0, max(0.0, u / dur))
+            return mover(path).frame(motion, p * p * (3 - 2 * p) * 0.6 + p * 0.4)
         b = big(path)
         bw, bh = b.size
         p = min(1.0, max(0.0, u / dur))
@@ -380,7 +536,9 @@ def render(segs: list[Seg], total: float, W: int, H: int, audio: Path, out: Path
 
     def shot_frame(sg: Seg, u: float) -> Image.Image:
         pics = sg.image if isinstance(sg.image, list) else [sg.image]
-        if len(pics) == 1:
+        if sg.shot in clips:
+            fr = clip_frame(sg, u)
+        elif len(pics) == 1:
             fr = moved(pics[0], sg.motion, u, sg.dur)
         else:                                      # several photos in one sentence, with soft cuts
             part = sg.dur / len(pics)

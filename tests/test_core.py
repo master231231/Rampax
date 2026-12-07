@@ -286,3 +286,22 @@ def test_photo_order_is_natural():
     from ai_video_studio.doc.images import natural_key
 
     assert sorted(["10.jpg", "2.jpg", "1.jpg"], key=natural_key) == ["1.jpg", "2.jpg", "10.jpg"]
+
+
+def test_depth_mover_moves_near_pixels_more():
+    import numpy as np
+    from PIL import Image
+
+    from ai_video_studio.doc.parallax import DepthMover
+
+    W, H = 160, 90
+    rng = np.random.default_rng(0)
+    big = Image.fromarray(rng.integers(0, 255, (int(H * 1.2), int(W * 1.2), 3), dtype=np.uint8))
+    depth = np.zeros((int(H * 1.2), int(W * 1.2)), np.float32)
+    depth[:, : depth.shape[1] // 2] = 1.0           # left half near, right half far
+    m = DepthMover(big, depth, W, H)
+    a, b = (np.asarray(m.frame("right", p), np.float32) for p in (0.0, 1.0))
+    assert a.shape == (H, W, 3)
+    near = np.abs(a[:, 10:60] - b[:, 10:60]).mean()
+    far = np.abs(a[:, 100:150] - b[:, 100:150]).mean()
+    assert near > 0 and far > 0

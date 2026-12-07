@@ -48,6 +48,8 @@ HOWTO = """<div dir="rtl">
 נוספת שורה <b>[תמונה: C:\\...\\photo.jpg]</b>, והסצנות שאחריה בפרק מציגות את התמונות שלך, אחת אחרי השנייה. אפשר גם תיקייה שלמה.</p>
 <p><b>סרטון מהתמונות שלך:</b> בצד, תחת <b>„התמונות שלי לסרט”</b>, בוחרים תמונות (או גוררים אותן לשם) ומדביקים את הטקסט.
 התמונות מוצגות לפי הסדר של שמות הקבצים (1, 2, 3…), והקריינות מתחלקת עליהן לאורך כל הסרט.</p>
+<p><b>תנועה:</b> „תנועת עומק תלת־ממדית” גורמת לכל תמונה לזוז כמו צילום אמיתי, בכמה שניות לתמונה.
+„וידאו AI אמיתי” מנפיש את התמונה עצמה, אבל בלי כרטיס מסך זה כשעה או יותר לכל סצנה.</p>
 <p><b>תמיד להראות:</b> מה שכותבים בשדה הזה (למשל <b>cannabis bud</b>) נוסף לכל תמונה שהמחשב יוצר.
 המודל מצייר מראה כללי ולא מכיר זנים, מוצרים או אנשים מסוימים. בשבילם צריך תמונות שלך.</p>
 <p><b>אורך:</b> בערך 130 מילים = דקה של סרט. לסרט של 8–10 דקות צריך כ־1,100–1,300 מילים.</p>
@@ -65,6 +67,9 @@ def _is_photo_line(visual: str) -> bool:
         return bool(own_images(visual))
     except FileNotFoundError:
         return True
+
+
+AI_CPU_S = 60 * 60     # one AI-animated scene without a graphics card (25 frames, 16 steps, 4-core CPU)
 
 
 class _ScriptEdit(QPlainTextEdit):
@@ -186,9 +191,9 @@ class DocPage(QWidget):
         bot.addWidget(ex)
         bot.addWidget(how)
         bot.addStretch()
-        self.est_lbl = label("", "Small")
-        bot.addWidget(self.est_lbl)
         scl.addLayout(bot)
+        self.est_lbl = label("", "Small", wrap=True)
+        scl.addWidget(self.est_lbl)
         main.addWidget(sc, 1)
 
         # progress / result
@@ -298,6 +303,20 @@ class DocPage(QWidget):
         self.speed.setValue(100)
         self.speed.setToolTip(tr("How fast the narrator speaks"))
         f.addRow(label(tr("Narration speed"), "Muted"), self.speed)
+        self.motion_cb = QComboBox()
+        for k, n in [("depth", "3D depth motion (recommended)"), ("kenburns", "Simple camera move"),
+                     ("ai_chapters", "Real AI video: first scene of each chapter (slow)"),
+                     ("ai_all", "Real AI video: every scene (very slow)")]:
+            self.motion_cb.addItem(tr(n), k)
+        self.motion_cb.setToolTip(tr(
+            "3D depth motion: the computer measures what is near and far in each picture, and the camera moves "
+            "through it like a real shot. Seconds per picture.\n\nReal AI video: the video model animates the "
+            "picture itself (leaves move, light changes). Without a graphics card this takes about an hour or more "
+            "per scene, so use it for a few scenes. Needs the video model with image-to-video."))
+        self.motion_cb.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.motion_cb.setMinimumContentsLength(12)
+        self.motion_cb.currentIndexChanged.connect(self._estimate)
+        f.addRow(label(tr("Motion"), "Muted"), self.motion_cb)
         self.subs = QCheckBox(tr("Hebrew captions"))
         self.subs.setChecked(True)
         f.addRow("", self.subs)
@@ -429,12 +448,42 @@ class DocPage(QWidget):
                 self._gpu = False
             cpu = not self._gpu
         sc = parse(text, self.title.text())
+        self._last_sc = sc
         e = estimate(sc, cpu=cpu)
+        m = self.motion_cb.currentData()
+        if m in ("ai_chapters", "ai_all"):
+            e["build_s"] += self._ai_scenes() * (AI_CPU_S if cpu else 90)
+        elif m == "depth":
+            e["build_s"] += len(sc.shots) * 2 + e["film_s"] * 0.3
         if self.photos:                       # no pictures to generate for scenes that show the user's photos
             gen = sum(1 for x in sc.shots if x.visual and not _is_photo_line(x.visual))
             e["build_s"] -= (len(sc.shots) - gen) * (25 if cpu else 2)
         self.est_lbl.setText(tr("{w} words · {n} scenes · film ≈ {f} · build ≈ {b}").format(
             w=e["words"], n=e["shots"], f=fmt_duration(e["film_s"]), b=fmt_duration(e["build_s"])))
+
+    def _cpu(self) -> bool:
+        if not hasattr(self, "_gpu"):
+            from ..core.hardware import detect
+
+            try:
+                self._gpu = detect().accelerator in ("cuda", "mps")
+            except Exception:
+                self._gpu = False
+        return not self._gpu
+
+    def _ai_scenes(self) -> int:
+        from ..doc.script import Card
+
+        sc = parse(self.script.toPlainText(), self.title.text())
+        if self.motion_cb.currentData() == "ai_all":
+            return len(sc.shots)
+        n, new = 0, True
+        for item in sc.items:
+            if isinstance(item, Card):
+                new = True
+            elif new:
+                n, new = n + 1, False
+        return n
 
     def _music_changed(self):
         if self.music_cb.currentData() == "file":
@@ -454,6 +503,20 @@ class DocPage(QWidget):
         if not text:
             self.toast.emit(tr("Write a script first (or insert the example)."), "warning")
             return
+        if self.motion_cb.currentData() in ("ai_chapters", "ai_all"):
+            from ..core.models import get_model, installed_modes
+
+            if "i2v" not in installed_modes(get_model("wan21-t2v-1.3b")):
+                QMessageBox.warning(self, tr("Real AI video"), tr(
+                    "Real AI video needs Wan 2.1 1.3B with image-to-video. Install it on the Models page, or "
+                    "choose 3D depth motion."))
+                return
+            n = self._ai_scenes()
+            if self._cpu() and QMessageBox.question(self, tr("Real AI video"), tr(
+                    "This computer has no graphics card, so each AI scene takes about an hour or more. "
+                    "{n} scenes ≈ {t}. You can stop at any time: finished scenes are kept and the next build "
+                    "continues. Start?").format(n=n, t=fmt_duration(n * AI_CPU_S))) != QMessageBox.Yes:
+                return
         title = self.title.text().strip()
         self.folder = documentaries_dir() / _safe(title or datetime.now().strftime("film-%Y%m%d-%H%M"))
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -461,6 +524,7 @@ class DocPage(QWidget):
                 "resolution": self.res_cb.currentData(), "music": self.music_cb.currentData(),
                 "music_file": self.music_file, "music_volume": self.vol.value() / 100,
                 "subject": self.subject.text().strip(), "photos": list(self.photos),
+                "motion": self.motion_cb.currentData(),
                 "voice_speed": self.speed.value() / 100, "subtitles": self.subs.isChecked(), "seed": 11,
                 "file_name": _safe(title) if title else "film"}
         pj = self.folder / "project.json"
@@ -489,6 +553,7 @@ class DocPage(QWidget):
         self.toast.emit(tr("Building the film. You can keep using the computer."), "info")
 
     STAGES = {"narration": "Recording the narration", "prompts": "Planning the scenes", "images": "Creating scene images",
+              "depth": "Measuring depth in the pictures", "animate": "Animating scenes with AI",
               "music": "Composing the music", "render": "Editing the film"}
 
     def _read(self):
@@ -542,6 +607,11 @@ class DocPage(QWidget):
         else:
             self.stage_lbl.setText(tr("Failed"))
             msg = self._error or tr("The build process stopped unexpectedly (exit code {c}).").format(c=code)
+            if msg.startswith("animate-model-missing"):
+                msg = tr("Real AI video needs Wan 2.1 1.3B with image-to-video. Install it on the Models page, or "
+                         "choose 3D depth motion.")
+            elif msg.startswith("animate-failed: "):
+                msg = tr("Animating a scene failed: {e}").format(e=msg.split(": ", 1)[1])
             if msg.startswith("image-file-missing: "):
                 msg = tr("A photo named in the script was not found: {p}").format(p=msg.split(": ", 1)[1])
             if "memory" in msg.lower() or code in (-1073741819, -1073741571, 137, -9):
