@@ -13,14 +13,13 @@ export default function Wizard({ onDone }: { onDone: (s: AppSettings) => void })
   const status = useApi('app.status');
   const [s, setS] = useState<AppSettings | null>(null);
   const [step, setStep] = useState(0);
-  const [aiKey, setAiKey] = useState('');
   const [cats, setCats] = useState('');
   const { busy, run } = useAction();
   useEffect(() => { if (remote.data) { setS(remote.data); setCats(remote.data.businessCategories.join(', ')); } }, [remote.data]);
   if (!s) return <Spinner />;
 
   const finish = () => run('done', async () => {
-    if (aiKey) await call('settings.setSecret', 'anthropic_api_key', aiKey);
+    // AI/Meta keys are configured once on the server (Vercel env), not per user.
     const r = await call('settings.update', { ...toPatch(s), businessCategories: cats.split(',').map((x) => x.trim()).filter(Boolean), setupCompleted: true });
     onDone(r);
   }, 'ההגדרה הראשונית הושלמה');
@@ -42,14 +41,18 @@ export default function Wizard({ onDone }: { onDone: (s: AppSettings) => void })
           {status.data && !status.data.encryptionAvailable && <Notice tone="warn">הצפנת מערכת ההפעלה לא זמינה במחשב הזה – לא ניתן יהיה לשמור טוקנים עד שתהיה זמינה.</Notice>}
         </div>}
         {step === 1 && <div className="space-y-3">
-          <Notice tone="info">צור אפליקציה ב-developers.facebook.com (סוג Business), הוסף את Facebook Login, והוסף ל-Valid OAuth Redirect URIs את: <span className="ltr font-mono">http://localhost:{s.meta.loopbackPort}/oauth/callback</span></Notice>
-          <Field label="App ID"><Input className="ltr" value={s.meta.appId} onChange={(e) => setS({ ...s, meta: { ...s.meta, appId: e.target.value.trim() } })} /></Field>
-          <Button variant="ghost" onClick={() => void call('app.openExternal', 'https://developers.facebook.com/apps/')}>פתיחת Meta for Developers</Button>
-          <p className="text-xs text-muted">אפשר לדלג ולהשלים מאוחר יותר בהגדרות.</p>
+          <Notice tone={status.data?.metaConfigured ? 'good' : 'warn'}>
+            {status.data?.metaConfigured
+              ? 'אפליקציית Meta מוגדרת בשרת. אפשר להמשיך ולחבר חשבונות במסך "חיבור חשבונות".'
+              : 'אפליקציית Meta מוגדרת פעם אחת בשרת (משתני הסביבה META_APP_ID ו-META_APP_SECRET ב-Vercel) ומשרתת את כל המשתמשים. יש להשלים זאת לפני החיבור.'}
+          </Notice>
+          <p className="text-xs text-muted">בגרסת הדפדפן אין צורך להגדיר App ID לכל משתמש – החיבור מתבצע דרך אותה אפליקציה מרכזית.</p>
         </div>}
         {step === 2 && <div className="space-y-3">
-          <Field label="Anthropic API Key" hint="נשמר מוצפן. ללא מפתח – תכונות ה-AI יהיו כבויות, השאר עובד."><Input type="password" className="ltr" value={aiKey} onChange={(e) => setAiKey(e.target.value)} /></Field>
-          <Field label="מודל"><Input className="ltr" value={s.ai.textModel} onChange={(e) => setS({ ...s, ai: { ...s.ai, textModel: e.target.value.trim() } })} /></Field>
+          <Notice tone={status.data?.aiConfigured ? 'good' : 'info'}>
+            {status.data?.aiConfigured ? 'מפתח ה-AI מוגדר בשרת – תכונות הבינה המלאכותית פעילות.' : 'מפתח Anthropic מוגדר בשרת (ANTHROPIC_API_KEY). ללא מפתח תכונות ה-AI כבויות, והשאר עובד.'}
+          </Notice>
+          <Field label="מודל AI (תצוגה)"><Input className="ltr" disabled value={s.ai.textModel} /></Field>
         </div>}
         {step === 3 && <div className="space-y-3">
           <Field label="שפות תוכן"><div className="flex gap-4">{LANGS.map(([k, l]) => <Toggle key={k} label={l} checked={s.contentLanguages.includes(k)} onChange={(v) => { const n = v ? [...s.contentLanguages, k] : s.contentLanguages.filter((x) => x !== k); if (n.length) setS({ ...s, contentLanguages: n }); }} />)}</div></Field>

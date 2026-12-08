@@ -15,6 +15,7 @@ export default function Director() {
   const [assetId, setAssetId] = useState<number | null>(null);
   const [res, setRes] = useState<DirectorResponse | null>(null);
   const [images, setImages] = useState<string[]>([]);
+  const [imgUrl, setImgUrl] = useState('');
   const [link, setLink] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const { busy, run } = useAction();
@@ -97,10 +98,12 @@ export default function Director() {
               <div className="space-y-3">
                 <p className="text-sm text-muted">ההשקה יוצרת ב-Meta את הקמפיין, קבוצות המודעות, הקריאייטיבים והמודעות – הכל במצב <b>מושהה</b>. הפעלה (הוצאה כספית) עוברת את כללי התקציב והאישור שהגדרת.</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button onClick={async () => { const p = await call('app.pickImage'); if (p) setImages((x) => [...x, p]); }}><ImagePlus className="h-4 w-4" />הוספת תמונה למודעות ({images.length})</Button>
+                  <Input className="ltr max-w-sm" placeholder="קישור תמונה ציבורי https://…" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} />
+                  <Button disabled={!/^https:\/\//i.test(imgUrl)} onClick={() => { setImages((x) => [...x, imgUrl.trim()]); setImgUrl(''); }}><ImagePlus className="h-4 w-4" />הוספת תמונה ({images.length})</Button>
                   <Input className="ltr max-w-sm" placeholder="קישור יעד (לא חובה לוואטסאפ)" value={link} onChange={(e) => setLink(e.target.value)} />
                 </div>
-                {images.length === 0 && <Notice tone="warn">בלי תמונה Meta עלולה לדחות את הקריאייטיב. מנוע יצירת התמונות עדיין בפיתוח – העלה תמונות משלך.</Notice>}
+                {images.length > 0 && <div className="flex flex-wrap gap-2">{images.map((u, i) => <span key={i} className="ltr flex items-center gap-1 rounded bg-surface-2 px-2 py-1 text-xs"><img src={u} className="h-5 w-5 rounded object-cover" alt="" />…{u.slice(-24)}<button className="text-bad" onClick={() => setImages((x) => x.filter((_, j) => j !== i))}>×</button></span>)}</div>}
+                {images.length === 0 && <Notice tone="warn">בלי תמונה Meta עלולה לדחות את הקריאייטיב. הוסף קישורי תמונות ציבוריים (https).</Notice>}
                 <Button variant="primary" busy={busy === 'launch'} disabled={res.compliance.some((c) => !c.passed)}
                   onClick={() => run('launch', async () => { await call('ai.launchPlan', res.draftId!, images, link); }, 'ההשקה נכנסה לתור המשימות – עקוב במסך האוטומציה')}>
                   <Rocket className="h-4 w-4" />אישור והשקה (מושהה)

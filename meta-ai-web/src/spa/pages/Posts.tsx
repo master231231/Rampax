@@ -82,7 +82,7 @@ export default function Posts() {
           <Field label="קריאה לפעולה"><Input value={edit.cta ?? ''} onChange={(e) => setEdit({ ...edit, cta: e.target.value })} /></Field>
           <div className="md:col-span-2"><Field label="טקסט הפוסט"><Textarea className="min-h-40" value={edit.body ?? ''} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></Field></div>
           <Field label="האשטגים (מופרדים ברווח)"><Input value={(edit.hashtags ?? []).join(' ')} onChange={(e) => setEdit({ ...edit, hashtags: e.target.value.split(/\s+/).filter(Boolean) })} /></Field>
-          {!edit.id && <Field label="תמונה" hint={edit.mediaPath ?? 'לא נבחרה'}><Button onClick={async () => { const p = await call('app.pickImage'); if (p) setEdit({ ...edit, mediaPath: p }); }}><ImagePlus className="h-4 w-4" />בחירת קובץ</Button></Field>}
+          {!edit.id && <Field label="תמונה (קישור ציבורי https)" hint="הפרסום בדף משתמש בקישור תמונה ציבורי"><Input dir="ltr" placeholder="https://…/image.jpg" value={edit.mediaPath ?? ''} onChange={(e) => setEdit({ ...edit, mediaPath: e.target.value || null })} /></Field>}
         </div>
         <div className="mt-4"><ComplianceView r={check} /></div>
         <div className="mt-4 flex gap-2">
