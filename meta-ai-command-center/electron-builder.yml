@@ -1,0 +1,28 @@
+appId: com.metaaicommandcenter.app
+productName: META AI COMMAND CENTER
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - drizzle/**
+  - package.json
+extraResources:
+  - from: drizzle
+    to: drizzle
+win:
+  target: [nsis]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  language: 1037
+mac:
+  target: [dmg]
+linux:
+  target: [AppImage]
+  category: Office
+  synopsis: מרכז שיווק ופרסום AI לנכסי Meta
+protocols:
+  - name: META AI COMMAND CENTER
+    schemes: [metacc]
+publish: []
