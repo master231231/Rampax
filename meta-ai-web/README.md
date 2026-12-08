@@ -27,7 +27,10 @@ npm run build
 ```
 
 ## פריסה ל-Vercel
-חבר את הריפו ל-Vercel, הגדר את אותם משתני סביבה (ב-Production), ו-`APP_URL` = כתובת הפרודקשן. Deploy.
+חבר את הריפו ל-Vercel (Root Directory = `meta-ai-web`), הגדר את אותם משתני סביבה ב-Production, ו-`APP_URL` = כתובת הפרודקשן. Deploy.
+- **אוטומציה:** `vercel.json` כבר מגדיר Vercel Cron שמריץ את `/api/cron/tick` כל דקה. כשמגדירים את משתנה הסביבה `CRON_SECRET`, Vercel שולח אוטומטית כותרת `Authorization: Bearer <CRON_SECRET>` וה-route מאמת אותה (בקשות ללא הכותרת נדחות).
+- לאחר שינוי `APP_URL`, ודא שה-Redirect URI באפליקציית Meta תואם: `{APP_URL}/api/meta/callback`.
 
 ## סטטוס פיתוח
-ראה `../meta-ai-command-center/DEVELOPMENT_PLAN.md`. גרסת הווב נבנית בשלבים: יסוד ✅ · כניסת משתמשים · Meta OAuth · ממשק · מנועי ליבה · אוטומציה (Vercel Cron) · פריסה.
+בנייה הושלמה: יסוד ✅ · כניסת משתמשים (Supabase Auth) ✅ · Meta OAuth בדפדפן ✅ · 18 המסכים ✅ · מנועי ליבה (מדיניות/אינטליגנציה/AI/קמפיינים/פרסום) ✅ · אוטומציה (Vercel Cron + תור ב-Supabase) ✅.
+נותר רק להפעיל חי: ליצור פרויקט Supabase, להריץ מיגרציות, ליצור אפליקציית Meta, ולפרוס ל-Vercel עם משתני הסביבה.
